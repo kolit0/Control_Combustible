@@ -1,9 +1,10 @@
-"""Seguridad Zero-Trust: JWT Asimétrico (RS256) y Gestión de Cookies HttpOnly.
+"""Seguridad Zero-Trust: JWT Asimétrico (RS256), Revocación JTI en Redis y Cookies HttpOnly.
 
 Cumple las mitigaciones OWASP Top 10 exigidas en la Fase 4:
 1. Firma con clave privada RSA-2048 y verificación con clave pública RSA-2048 (RS256).
 2. Entrega exclusiva mediante cookies `HttpOnly`, `Secure`, `SameSite=Strict`.
-3. Soporte de Silent Refresh mediante Refresh Token rotativo de corta/media vida.
+3. Soporte de Silent Refresh con rotación de Refresh Token y revocación de `jti`
+   en Redis para impedir ataques de Replay de tokens rotados o cerrados.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pwdlib import PasswordHash
 
 from app.core.config import settings
 from app.core.uuid7 import uuid7
+from app.infrastructure.redis import redis_store
 
 password_hasher = PasswordHash.recommended()
 
@@ -104,6 +106,23 @@ def decode_asymmetric_jwt(
     if decoded.get("type") != expected_type:
         raise jwt.InvalidTokenError(f"Se esperaba un token de tipo '{expected_type}'.")
     return decoded
+
+
+async def revoke_token_jti(jti: str, exp_timestamp: int) -> None:
+    """Registra el identificador `jti` del token en la DenyList de Redis hasta su expiración."""
+    now_ts = int(datetime.now(timezone.utc).timestamp())
+    remaining_ttl = max(60, exp_timestamp - now_ts)
+    await redis_store.setex(
+        key=f"auth:revoked_jti:{jti}",
+        ttl_seconds=remaining_ttl,
+        value="revoked",
+    )
+
+
+async def is_token_jti_revoked(jti: str) -> bool:
+    """Verifica si un `jti` fue revocado por rotación de Silent Refresh o Logout."""
+    val = await redis_store.get(f"auth:revoked_jti:{jti}")
+    return val is not None
 
 
 def set_auth_cookies(

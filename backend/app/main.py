@@ -71,19 +71,14 @@ app.add_middleware(PayloadSizeGuardMiddleware)
 # 4. Middleware de Trace ID (Correlation ID) y Cabeceras de Seguridad OWASP
 app.add_middleware(CorrelationAndSecurityHeadersMiddleware)
 
-# 5. Política Estricta de CORS (Orígenes explícitos + Credenciales HttpOnly permitidas)
+# 5. Política Estricta de CORS (Orígenes locales + Credenciales HttpOnly permitidas)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOWED_ORIGINS,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=[
-        "Content-Type",
-        "Accept",
-        "X-Idempotency-Key",
-        "X-Trace-ID",
-        "X-Correlation-ID",
-    ],
+    allow_methods=["*"],
+    allow_headers=["*"],
     expose_headers=[
         "X-Trace-ID",
         "X-Idempotency-Key",

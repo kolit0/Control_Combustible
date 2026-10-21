@@ -7,6 +7,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_trace_id, logger
@@ -26,6 +27,7 @@ class FuelTransactionService:
     """Orquesta la validación de negocio, almacenamiento S3/WebP y persistencia ACID."""
 
     def __init__(self, session: AsyncSession) -> None:
+        self._session = session
         self._repository = FuelTransactionRepository(session)
 
     async def register_transaction(
@@ -74,7 +76,19 @@ class FuelTransactionService:
             trace_id=get_trace_id(),
         )
 
-        saved_entity = await self._repository.create(entity)
+        try:
+            saved_entity = await self._repository.create(entity)
+        except IntegrityError:
+            await self._session.rollback()
+            concurrent_tx = await self._repository.get_by_idempotency_key(dto.idempotency_key)
+            if concurrent_tx is not None:
+                logger.info(
+                    "Condición de carrera resuelta vía UNIQUE CONSTRAINT sobre idempotency_key.",
+                    extra={"extra_data": {"idempotency_key": str(dto.idempotency_key)}},
+                )
+                return FuelTransactionResponseDTO.model_validate(concurrent_tx), True
+            raise
+
         logger.info(
             "Transacción de combustible registrada exitosamente en PostgreSQL.",
             extra={

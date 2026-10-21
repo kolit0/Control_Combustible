@@ -6,7 +6,11 @@ export type TransactionType = "CARGA" | "DESCARGA";
 
 export type OperatorType = "OPERADOR_INTERNO" | "CHOFER";
 
-export type SyncQueueItemStatus = "PENDING" | "SYNCING" | "FAILED";
+export type SyncQueueItemStatus =
+  | "PENDING"
+  | "SYNCING"
+  | "FAILED"
+  | "DEAD_LETTER";
 
 export interface FuelTransactionDTO {
   id: string;
@@ -54,7 +58,7 @@ export interface OperatorProfileDTO {
 }
 
 export interface OfflineSyncQueueRecord {
-  /** Clave primaria auto-incremental o UUIDv7 en IndexedDB (`sync_queue`). */
+  /** Clave primaria UUIDv7 en IndexedDB (`sync_queue`). */
   idempotency_key: string;
   trace_id: string;
   created_at_iso: string;

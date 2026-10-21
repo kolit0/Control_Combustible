@@ -12,7 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_trace_id
-from app.core.security import ACCESS_COOKIE_NAME, decode_asymmetric_jwt
+from app.core.security import (
+    ACCESS_COOKIE_NAME,
+    decode_asymmetric_jwt,
+    is_token_jti_revoked,
+)
 from app.domain.enums import OperatorType
 from app.domain.models import OperatorAccount
 from app.infrastructure.database import get_db_session
@@ -48,6 +52,7 @@ async def get_current_operator(
     try:
         claims = decode_asymmetric_jwt(access_cookie, expected_type="access")
         username = str(claims["sub"])
+        jti = str(claims["jti"])
         exp_ts = int(claims["exp"])
     except jwt.ExpiredSignatureError as exc:
         raise HTTPException(
@@ -67,6 +72,16 @@ async def get_current_operator(
                 "trace_id": get_trace_id(),
             },
         ) from exc
+
+    if await is_token_jti_revoked(jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "ACCESS_TOKEN_REVOKED",
+                "message": "La sesión fue cerrada o revocada.",
+                "trace_id": get_trace_id(),
+            },
+        )
 
     stmt = select(OperatorAccount).where(
         OperatorAccount.username == username,
@@ -99,11 +114,13 @@ async def get_optional_operator_id(
     session: DbSessionDep,
     access_cookie: Annotated[Optional[str], Cookie(alias=ACCESS_COOKIE_NAME)] = None,
 ) -> Optional[UUID]:
-    """Extrae el UUID de la cuenta autenticada si la cookie RS256 está presente."""
+    """Extrae el UUID de la cuenta autenticada si la cookie RS256 está presente y no revocada."""
     if not access_cookie:
         return None
     try:
         claims = decode_asymmetric_jwt(access_cookie, expected_type="access")
+        if await is_token_jti_revoked(str(claims["jti"])):
+            return None
         username = str(claims["sub"])
         stmt = select(OperatorAccount.id).where(
             OperatorAccount.username == username,

@@ -1,11 +1,11 @@
-"""Pruebas unitarias y de integración para UUIDv7, Pydantic v2, RS256, Idempotencia y SQL Balance."""
+"""Pruebas unitarias modulares para UUIDv7 Monotónico (RFC 9562), Pydantic v2, RS256 y Magic Bytes."""
 
 from __future__ import annotations
 
 import io
-import time
 from decimal import Decimal
 
+import jwt
 import pytest
 from PIL import Image
 from pydantic import ValidationError
@@ -17,16 +17,19 @@ from app.middlewares.media_validator import detect_magic_mime_type
 from app.schemas.transaction import FuelTransactionCreateDTO
 
 
-def test_uuid7_temporal_ordering() -> None:
-    """Verifica que los UUIDv7 generados secuencialmente preserven el orden cronológico."""
-    first = uuid7()
-    time.sleep(0.005)
-    second = uuid7()
+def test_uuid7_burst_strict_monotonic_ordering() -> None:
+    """Verifica que 1,000 UUIDv7 generados en ráfaga sin espera sean estrictamente crecientes."""
+    generated = [uuid7() for _ in range(1000)]
 
-    assert first.version == 7
-    assert second.version == 7
-    assert extract_timestamp_ms(second) > extract_timestamp_ms(first)
-    assert str(second) > str(first)
+    for idx in range(len(generated)):
+        assert generated[idx].version == 7
+
+    for i in range(1, len(generated)):
+        prev_u = generated[i - 1]
+        curr_u = generated[i]
+        assert curr_u.int > prev_u.int, f"Fallo de monotonicidad en índice {i}: {prev_u} >= {curr_u}"
+        assert str(curr_u) > str(prev_u)
+        assert extract_timestamp_ms(curr_u) >= extract_timestamp_ms(prev_u)
 
 
 def test_pydantic_dto_requires_vehicle_plate_for_chofer() -> None:
@@ -45,6 +48,21 @@ def test_pydantic_dto_requires_vehicle_plate_for_chofer() -> None:
     assert "vehicle_plate" in str(exc_info.value)
 
 
+def test_pydantic_dto_clears_vehicle_plate_for_operador_interno() -> None:
+    """Limpia `vehicle_plate` a None si el rol es `OPERADOR_INTERNO`."""
+    dto = FuelTransactionCreateDTO(
+        transaction_type=TransactionType.CARGA,
+        operator_type=OperatorType.OPERADOR_INTERNO,
+        operator_name="Supervisor Interno",
+        vehicle_plate="ABC-123",
+        volume_liters=Decimal("5000.00"),
+        purpose=None,
+        tank_final_level=Decimal("25000.00"),
+        idempotency_key=uuid7(),
+    )
+    assert dto.vehicle_plate is None
+
+
 def test_pydantic_dto_requires_purpose_for_descarga() -> None:
     """Exige `purpose` cuando `transaction_type == DESCARGA`."""
     with pytest.raises(ValidationError) as exc_info:
@@ -54,11 +72,26 @@ def test_pydantic_dto_requires_purpose_for_descarga() -> None:
             operator_name="Supervisor Patio",
             vehicle_plate=None,
             volume_liters=Decimal("250.50"),
-            purpose=None,
+            purpose="  ",
             tank_final_level=Decimal("14749.50"),
             idempotency_key=uuid7(),
         )
     assert "purpose" in str(exc_info.value)
+
+
+def test_pydantic_dto_rejects_non_positive_volume() -> None:
+    """Rechaza volúmenes iguales o menores a cero."""
+    with pytest.raises(ValidationError):
+        FuelTransactionCreateDTO(
+            transaction_type=TransactionType.CARGA,
+            operator_type=OperatorType.OPERADOR_INTERNO,
+            operator_name="Supervisor Patio",
+            vehicle_plate=None,
+            volume_liters=Decimal("0.00"),
+            purpose=None,
+            tank_final_level=Decimal("10000.00"),
+            idempotency_key=uuid7(),
+        )
 
 
 def test_pydantic_dto_valid_chofer_descarga() -> None:
@@ -77,8 +110,8 @@ def test_pydantic_dto_valid_chofer_descarga() -> None:
     assert dto.volume_liters == Decimal("320.75")
 
 
-def test_rs256_asymmetric_jwt_lifecycle() -> None:
-    """Verifica firma con clave privada RSA-2048 y validación con clave pública."""
+def test_rs256_asymmetric_jwt_lifecycle_and_type_check() -> None:
+    """Verifica firma con clave privada RSA-2048, validación con clave pública y rechazo de tipo cruzado."""
     token = create_asymmetric_jwt(
         subject="operador_patio",
         full_name="Carlos Mendoza",
@@ -90,13 +123,20 @@ def test_rs256_asymmetric_jwt_lifecycle() -> None:
     assert claims["role"] == "OPERADOR_INTERNO"
     assert claims["type"] == "access"
 
+    with pytest.raises(jwt.InvalidTokenError):
+        decode_asymmetric_jwt(token, expected_type="refresh")
 
-def test_magic_bytes_mime_detection() -> None:
-    """Valida que el detector de Magic Bytes identifique WebP real y rechace texto arbitrario."""
-    buf = io.BytesIO()
-    img = Image.new("RGB", (32, 32), color=(20, 120, 220))
-    img.save(buf, format="WEBP")
-    webp_bytes = buf.getvalue()
 
-    assert detect_magic_mime_type(webp_bytes) == "image/webp"
-    assert detect_magic_mime_type(b"not-an-image-payload-123456") is None
+def test_magic_bytes_mime_detection_all_formats() -> None:
+    """Valida que el detector de Magic Bytes identifique JPEG, PNG y WebP reales y rechace binarios falsos."""
+    for fmt, expected_mime in (
+        ("WEBP", "image/webp"),
+        ("PNG", "image/png"),
+        ("JPEG", "image/jpeg"),
+    ):
+        buf = io.BytesIO()
+        img = Image.new("RGB", (24, 24), color=(20, 120, 220))
+        img.save(buf, format=fmt)
+        assert detect_magic_mime_type(buf.getvalue()) == expected_mime
+
+    assert detect_magic_mime_type(b"PLAIN_TEXT_DATA_NOT_AN_IMAGE_123456") is None

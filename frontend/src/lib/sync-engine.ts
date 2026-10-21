@@ -1,16 +1,18 @@
 /**
- * Motor de Sincronización Offline-First con Exponential Backoff + Background Sync (Fase 3).
+ * Motor de Sincronización Offline-First con Exponential Backoff + Dead-Letter Classification (Fase 3).
  *
- * Flujo de Resiliencia:
+ * Inspirado en patrones de producción de GitHub para PWAs industriales con Dexie.js:
  * 1. Si `navigator.onLine === false` o ocurre un fallo de conectividad al enviar,
  *    la transacción (junto con su Blob WebP <500KB y su `idempotency_key` UUIDv7)
  *    se persiste en IndexedDB en la tabla `sync_queue`.
  * 2. Se registra el evento `fuel-sync-queue` en la API Background Sync del Service Worker.
  * 3. Cuando retorna la conexión (evento `online` o trigger del Service Worker),
- *    `drainOfflineSyncQueue()` procesa secuencialmente los registros pendientes.
- * 4. Si ocurre un error transitorio (5xx, 429 o corte de red), incrementa `retry_count`
- *    y calcula `next_retry_timestamp_ms` aplicando Exponential Backoff con Jitter:
- *    `delay = min(300_000, 2000 * 2^retry_count + random(0..750))`
+ *    `drainOfflineSyncQueue()` procesa en orden FIFO estricto (`created_at_iso`) los registros.
+ * 4. Clasificación inteligente de errores HTTP:
+ *    - Errores 4xx permanentes (400, 413, 415, 422): se marcan como `DEAD_LETTER` para no
+ *      bloquear la cola con reintentos infinitos.
+ *    - Errores transitorios (Red, 408, 409 In-Flight, 429 Rate Limit, 5xx): aplican
+ *      Exponential Backoff con Full Jitter (`min(300_000, 2000 * 2^retry_count + random(0..1000))`).
  */
 
 import {
@@ -22,16 +24,27 @@ import type { FuelTransactionDTO, OfflineSyncQueueRecord } from "@/types/fuel";
 
 const BASE_BACKOFF_MS = 2000;
 const MAX_BACKOFF_MS = 300_000; // 5 minutos máximo entre reintentos
+const MAX_RETRY_ATTEMPTS = 8;
 const BACKGROUND_SYNC_TAG = "fuel-sync-queue";
 
 let isDraining = false;
+
+/**
+ * Determina si un código de estado HTTP representa un error transitorio recuperable.
+ */
+export function isTransientHttpStatus(statusCode: number): boolean {
+  if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
+    return true;
+  }
+  return statusCode >= 500;
+}
 
 /**
  * Calcula el tiempo de espera en milisegundos aplicando Exponential Backoff + Full Jitter.
  */
 export function computeExponentialBackoffMs(retryCount: number): number {
   const exponential = BASE_BACKOFF_MS * Math.pow(2, Math.min(retryCount, 8));
-  const jitter = Math.floor(Math.random() * 750);
+  const jitter = Math.floor(Math.random() * 1000);
   return Math.min(MAX_BACKOFF_MS, exponential + jitter);
 }
 
@@ -52,7 +65,7 @@ export async function registerBackgroundSyncTag(): Promise<void> {
       ).sync.register(BACKGROUND_SYNC_TAG);
     }
   } catch {
-    // Algunos navegadores restringen Background Sync; el listener `online` e intervalo actúan como respaldo.
+    // Fallback automático al listener `online` y scheduler periódico.
   }
 }
 
@@ -114,6 +127,10 @@ export async function drainOfflineSyncQueue(
         break;
       }
 
+      if (item.status === "DEAD_LETTER" && !forceIgnoreBackoffTimer) {
+        continue;
+      }
+
       if (!forceIgnoreBackoffTimer && item.next_retry_timestamp_ms > nowMs) {
         continue;
       }
@@ -137,7 +154,6 @@ export async function drainOfflineSyncQueue(
           evidence_webp_blob: item.evidence_webp_blob,
         });
 
-        // Eliminar de `sync_queue` y guardar en `cached_transactions`
         await offlineDb.sync_queue.delete(item.idempotency_key);
         await offlineDb.cached_transactions.put(createdTx);
 
@@ -146,6 +162,25 @@ export async function drainOfflineSyncQueue(
       } catch (err) {
         failedCount += 1;
         const nextRetryCount = item.retry_count + 1;
+
+        const isPermanentClientError =
+          err instanceof ApiClientError &&
+          !isTransientHttpStatus(err.statusCode);
+
+        if (isPermanentClientError || nextRetryCount >= MAX_RETRY_ATTEMPTS) {
+          const fatalReason =
+            err instanceof ApiClientError
+              ? `Rechazo definitivo (${err.statusCode} ${err.code}): ${err.message}`
+              : `Máximo de reintentos (${MAX_RETRY_ATTEMPTS}) alcanzado.`;
+
+          await offlineDb.sync_queue.update(item.idempotency_key, {
+            status: "DEAD_LETTER",
+            retry_count: nextRetryCount,
+            last_error: fatalReason,
+          });
+          continue;
+        }
+
         const backoffMs = computeExponentialBackoffMs(nextRetryCount);
         const errorMsg =
           err instanceof ApiClientError
