@@ -1,0 +1,11 @@
+[project]
+name = "gasoil-telemetry-backend"
+version = "1.0.0"
+description = "Sistema de Telemetría Manual e Inventario de Combustible (Gasoil) - Modular Monolith API"
+readme = "../README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]

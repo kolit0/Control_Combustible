@@ -1,0 +1,132 @@
+"""Gestión asíncrona de base de datos con SQLAlchemy 2.0 y propagación de Trace ID.
+
+Incluye instrumentación de eventos SQL para inyectar el Correlation ID (`trace_id`)
+en los logs estructurados de cada sentencia ejecutada en PostgreSQL.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from app.core.config import settings
+from app.core.logging import get_trace_id, logger
+from app.core.security import hash_password
+from app.domain.enums import OperatorType
+from app.domain.models import Base, OperatorAccount
+
+engine: AsyncEngine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=False,
+    pool_pre_ping=True,
+    pool_size=20,
+    max_overflow=10,
+    future=True,
+)
+
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+    autoflush=False,
+)
+
+
+@event.listens_for(engine.sync_engine, "before_cursor_execute", retval=True)
+def _before_cursor_execute(
+    conn: Any,
+    cursor: Any,
+    statement: str,
+    parameters: Any,
+    context: Any,
+    executemany: bool,
+) -> tuple[str, Any]:
+    """Inyecta el Trace ID en el comentario SQL y registra el inicio de ejecución."""
+    conn.info.setdefault("query_start_time", []).append(time.perf_counter())
+    trace_id = get_trace_id()
+    annotated_statement = f"/* trace_id={trace_id} */ {statement}"
+    return annotated_statement, parameters
+
+
+@event.listens_for(engine.sync_engine, "after_cursor_execute")
+def _after_cursor_execute(
+    conn: Any,
+    cursor: Any,
+    statement: str,
+    parameters: Any,
+    context: Any,
+    executemany: bool,
+) -> None:
+    """Emite log estructurado JSON con la latencia en ms y el Trace ID de la consulta SQL."""
+    start_times = conn.info.get("query_start_time", [])
+    elapsed_ms = (
+        round((time.perf_counter() - start_times.pop(-1)) * 1000, 2)
+        if start_times
+        else 0.0
+    )
+    logger.debug(
+        "SQL query executed",
+        extra={
+            "extra_data": {
+                "db_system": "postgresql",
+                "trace_id": get_trace_id(),
+                "duration_ms": elapsed_ms,
+                "rowcount": getattr(cursor, "rowcount", -1),
+                "statement_preview": statement[:180],
+            }
+        },
+    )
+
+
+async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
+    """ Proveedor de dependencias FastAPI para sesiones transaccionales ACID."""
+    async with AsyncSessionLocal() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
+
+
+async def init_database_and_seed() -> None:
+    """Inicializa tablas (si no existen) y asegura la cuenta de operador inicial."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with AsyncSessionLocal() as session:
+        stmt = select(OperatorAccount).where(
+            OperatorAccount.username == settings.DEFAULT_OPERATOR_USERNAME
+        )
+        result = await session.execute(stmt)
+        existing_operator = result.scalar_one_or_none()
+
+        if existing_operator is None:
+            default_account = OperatorAccount(
+                username=settings.DEFAULT_OPERATOR_USERNAME,
+                full_name=settings.DEFAULT_OPERATOR_FULL_NAME,
+                role=OperatorType.OPERADOR_INTERNO,
+                hashed_password=hash_password(settings.DEFAULT_OPERATOR_PASSWORD),
+                is_active=True,
+            )
+            session.add(default_account)
+            await session.commit()
+            logger.info(
+                "Cuenta de operador por defecto aprovisionada en base de datos.",
+                extra={
+                    "extra_data": {
+                        "username": settings.DEFAULT_OPERATOR_USERNAME,
+                        "role": OperatorType.OPERADOR_INTERNO.value,
+                    }
+                },
+            )

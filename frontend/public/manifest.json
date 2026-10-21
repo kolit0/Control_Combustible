@@ -1,0 +1,25 @@
+{
+  "name": "Telemetría e Inventario de Gasoil (PWA)",
+  "short_name": "Control Gasoil",
+  "description": "Sistema Offline-First de telemetría manual, control volumétrico y evidencia fotográfica de combustible.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d16",
+  "theme_color": "#f59e0b",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

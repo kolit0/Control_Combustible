@@ -1,0 +1,115 @@
+"""Inyección de Dependencias de FastAPI: Sesiones ACID y Autenticación Zero-Trust RS256."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Annotated, Optional
+from uuid import UUID
+
+import jwt
+from fastapi import Cookie, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.logging import get_trace_id
+from app.core.security import ACCESS_COOKIE_NAME, decode_asymmetric_jwt
+from app.domain.enums import OperatorType
+from app.domain.models import OperatorAccount
+from app.infrastructure.database import get_db_session
+from app.schemas.auth import OperatorProfileDTO
+from app.services.transaction_service import FuelTransactionService
+
+DbSessionDep = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+def get_transaction_service(session: DbSessionDep) -> FuelTransactionService:
+    """Construye una instancia del servicio transaccional con la sesión activa."""
+    return FuelTransactionService(session)
+
+
+TransactionServiceDep = Annotated[FuelTransactionService, Depends(get_transaction_service)]
+
+
+async def get_current_operator(
+    session: DbSessionDep,
+    access_cookie: Annotated[Optional[str], Cookie(alias=ACCESS_COOKIE_NAME)] = None,
+) -> OperatorProfileDTO:
+    """Valida el JWT RS256 alojado exclusivamente en la cookie HttpOnly `gasoil_access_token`."""
+    if not access_cookie:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "MISSING_AUTH_COOKIE",
+                "message": "Sesión no autenticada. No se encontró la cookie HttpOnly de acceso.",
+                "trace_id": get_trace_id(),
+            },
+        )
+
+    try:
+        claims = decode_asymmetric_jwt(access_cookie, expected_type="access")
+        username = str(claims["sub"])
+        exp_ts = int(claims["exp"])
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "ACCESS_TOKEN_EXPIRED",
+                "message": "El token de acceso ha expirado. Ejecute Silent Refresh en /api/v1/auth/refresh.",
+                "trace_id": get_trace_id(),
+            },
+        ) from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "INVALID_ACCESS_TOKEN",
+                "message": f"Firma RS256 inválida o token corrupto: {exc}",
+                "trace_id": get_trace_id(),
+            },
+        ) from exc
+
+    stmt = select(OperatorAccount).where(
+        OperatorAccount.username == username,
+        OperatorAccount.is_active.is_(True),
+    )
+    result = await session.execute(stmt)
+    account = result.scalar_one_or_none()
+
+    if account is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "OPERATOR_ACCOUNT_INACTIVE",
+                "message": "La cuenta del operador no existe o fue revocada.",
+                "trace_id": get_trace_id(),
+            },
+        )
+
+    return OperatorProfileDTO(
+        id=account.id,
+        username=account.username,
+        full_name=account.full_name,
+        role=OperatorType(account.role),
+        session_expires_at=datetime.fromtimestamp(exp_ts, tz=timezone.utc),
+        trace_id=get_trace_id(),
+    )
+
+
+async def get_optional_operator_id(
+    session: DbSessionDep,
+    access_cookie: Annotated[Optional[str], Cookie(alias=ACCESS_COOKIE_NAME)] = None,
+) -> Optional[UUID]:
+    """Extrae el UUID de la cuenta autenticada si la cookie RS256 está presente."""
+    if not access_cookie:
+        return None
+    try:
+        claims = decode_asymmetric_jwt(access_cookie, expected_type="access")
+        username = str(claims["sub"])
+        stmt = select(OperatorAccount.id).where(
+            OperatorAccount.username == username,
+            OperatorAccount.is_active.is_(True),
+        )
+        result = await session.execute(stmt)
+        return result.scalar_one_or_none()
+    except Exception:
+        return None
