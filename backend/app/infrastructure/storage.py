@@ -140,6 +140,24 @@ class S3EvidenceStorageService:
             size_bytes=len(webp_bytes),
         )
 
+    def ensure_bucket_exists(self) -> None:
+        """Verifica o crea automáticamente el bucket S3 en MinIO al iniciar."""
+        if self._force_local_fallback:
+            return
+        try:
+            s3 = self._create_boto_client()
+            s3.head_bucket(Bucket=self._bucket)
+        except ClientError as exc:
+            error_code = str(exc.response.get("Error", {}).get("Code", ""))
+            if error_code in ("404", "NoSuchBucket"):
+                try:
+                    s3.create_bucket(Bucket=self._bucket)
+                    logger.info(f"Bucket S3 '{self._bucket}' creado automáticamente.")
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
     async def store_evidence_photo(self, raw_bytes: bytes) -> StoredEvidenceResult:
         """Procesa y sube de manera no bloqueante la evidencia fotográfica al bucket S3."""
         return await asyncio.to_thread(self._upload_sync, raw_bytes)

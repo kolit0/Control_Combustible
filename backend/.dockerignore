@@ -12,3 +12,4 @@ venv/
 .pytest_cache/
 gasoil_local.db
 local_s3_fallback/
+

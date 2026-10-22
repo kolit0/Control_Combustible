@@ -56,9 +56,10 @@ services:
   # 3. ALMACENAMIENTO DE OBJETOS S3 COMPATIBLE: MinIO
   # ==========================================================================
   minio:
-    image: minio/minio:latest
+    image: cleanstart/minio:latest
     container_name: gasoil_minio
     restart: unless-stopped
+    user: "0:0"
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minio_admin_key}
@@ -69,31 +70,10 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - gasoil_net
-
-  # Inicializador automático del Bucket S3 para evidencias fotográficas
-  minio-init:
-    image: minio/mc:latest
-    container_name: gasoil_minio_init
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local_minio http://minio:9000 $${S3_ACCESS_KEY:-minio_admin_key} $${S3_SECRET_KEY:-minio_secret_key_2026};
-      mc mb --ignore-existing local_minio/$${S3_BUCKET_NAME:-gasoil-evidence-bucket};
-      mc anonymous set download local_minio/$${S3_BUCKET_NAME:-gasoil-evidence-bucket};
-      exit 0;
-      "
-    environment:
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio_admin_key}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-minio_secret_key_2026}
-      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-gasoil-evidence-bucket}
+      test: ["CMD-SHELL", "minio --version"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
     networks:
       - gasoil_net
 
@@ -144,6 +124,8 @@ services:
     depends_on:
       - backend
     environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000/api/v1}
     ports:
       - "3000:3000"

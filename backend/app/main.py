@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.logging import get_trace_id, logger
 from app.infrastructure.database import engine, init_database_and_seed
 from app.infrastructure.redis import redis_store
+from app.infrastructure.storage import storage_service
 from app.middlewares.correlation import CorrelationAndSecurityHeadersMiddleware
 from app.middlewares.idempotency import RedisIdempotencyMiddleware
 from app.middlewares.media_validator import PayloadSizeGuardMiddleware
@@ -33,6 +34,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     )
     try:
         await init_database_and_seed()
+        storage_service.ensure_bucket_exists()
     except Exception as exc:
         logger.warning(
             "PostgreSQL aún no accesible durante el arranque inicial; las tablas se verificarán al conectar.",
