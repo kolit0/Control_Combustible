@@ -15,6 +15,7 @@ import {
   History,
   Search,
 } from "lucide-react";
+import { resolveEvidenceUrl } from "@/lib/api-client";
 import type {
   FuelTransactionDTO,
   OperatorType,
@@ -199,7 +200,7 @@ export function TransactionHistory({
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-slate-400">
                       <a
-                        href={tx.evidence_photo_url}
+                        href={resolveEvidenceUrl(tx.evidence_photo_url)}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-amber-400 hover:underline"

@@ -3,35 +3,46 @@
 /**
  * Consola Principal PWA de Telemetría Manual e Inventario Volumétrico de Gasoil.
  *
- * Integra:
- * - Autenticación Zero-Trust RS256 en Cookies HttpOnly + Silent Refresh (`AuthBanner`).
- * - Monitoreo en vivo de IndexedDB `sync_queue` + Service Worker Background Sync (`SyncQueueStatus`).
- * - Cálculo en tiempo real de Balance Volumétrico SQL `SUM(CASE...)` (`BalanceDashboard`).
- * - Formulario reactivo con Zod, renderizado condicional estricto y compresión Edge WebP <500KB (`TransactionForm`).
- * - Bitácora paginada por cursor con filtros compuestos (`TransactionHistory`).
+ * Flujo de Producción Corporativo:
+ * 1. Control de Acceso Estricto: Toda la aplicación permanece bloqueada hasta que
+ *    el usuario se autentica con JWT RS256 en cookies HttpOnly.
+ * 2. RBAC (Control de Acceso basado en Roles):
+ *    - Rol `ADMINISTRADOR`: Dirige automáticamente al Panel de Administración Corporativa
+ *      (Auditoría global, galería de evidencias S3 y gestión de operarios/choferes).
+ *      Permite conmutar al registro de patio.
+ *    - Rol `OPERADOR_INTERNO` y `CHOFER`: Acceso a la interfaz de patio (Offline-First
+ *      PWA, IndexedDB sync_queue, formulario reactivo con cámara trasera WebP y balance en tiempo real).
  */
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Gauge } from "lucide-react";
-import { AuthBanner } from "@/components/AuthBanner";
+import { Loader2 } from "lucide-react";
+import { AdminDashboard } from "@/components/AdminDashboard";
 import { BalanceDashboard } from "@/components/BalanceDashboard";
+import { LoginScreen } from "@/components/LoginScreen";
 import { SyncQueueStatus } from "@/components/SyncQueueStatus";
 import { TransactionForm } from "@/components/TransactionForm";
 import { TransactionHistory } from "@/components/TransactionHistory";
+import { UserNavBar } from "@/components/UserNavBar";
 import { useOfflineSync } from "@/hooks/useOfflineSync";
 import {
+  fetchAuthenticatedOperator,
   fetchCursorPaginatedTransactions,
   fetchRealtimeVolumetricBalance,
 } from "@/lib/api-client";
 import { offlineDb } from "@/lib/db";
 import type {
   FuelTransactionDTO,
+  OperatorProfileDTO,
   OperatorType,
   TransactionType,
   VolumetricBalanceDTO,
 } from "@/types/fuel";
 
 export default function GasoilTelemetryPage() {
+  const [operator, setOperator] = useState<OperatorProfileDTO | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [currentView, setCurrentView] = useState<"PATIO" | "ADMIN">("PATIO");
+
   const [balance, setBalance] = useState<VolumetricBalanceDTO | null>(null);
   const [balanceLoading, setBalanceLoading] = useState<boolean>(false);
 
@@ -48,9 +59,35 @@ export default function GasoilTelemetryPage() {
   >("");
   const [filterOperatorName, setFilterOperatorName] = useState<string>("");
 
-  const [simulatedOffline, setSimulatedOffline] = useState<boolean>(false);
+  // 1. Verificación inicial de sesión activa (JWT RS256 en Cookie HttpOnly)
+  useEffect(() => {
+    let isMounted = true;
+    async function checkActiveSession() {
+      try {
+        const profile = await fetchAuthenticatedOperator();
+        if (isMounted && profile) {
+          setOperator(profile);
+          setCurrentView(profile.role === "ADMINISTRADOR" ? "ADMIN" : "PATIO");
+        }
+      } catch {
+        if (isMounted) {
+          setOperator(null);
+        }
+      } finally {
+        if (isMounted) {
+          setAuthChecking(false);
+        }
+      }
+    }
+    void checkActiveSession();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const loadDataFromBackendOrCache = useCallback(async () => {
+    if (!operator || currentView !== "PATIO") return;
+
     setBalanceLoading(true);
     setTxLoading(true);
 
@@ -80,7 +117,7 @@ export default function GasoilTelemetryPage() {
         await offlineDb.cached_transactions.bulkPut(remotePage.items);
       }
     } catch {
-      // Fallback transparente a la caché local de IndexedDB cuando no hay red en el patio
+      // Fallback transparente a la caché local de IndexedDB cuando no hay red en patio
       const cachedBal = await offlineDb.cached_balance.get("singleton");
       if (cachedBal) {
         setBalance(cachedBal.balance);
@@ -96,7 +133,7 @@ export default function GasoilTelemetryPage() {
       setBalanceLoading(false);
       setTxLoading(false);
     }
-  }, [filterOperatorName, filterOperatorType, filterTransactionType]);
+  }, [filterOperatorName, filterOperatorType, filterTransactionType, operator, currentView]);
 
   const {
     isOnline,
@@ -111,8 +148,10 @@ export default function GasoilTelemetryPage() {
   });
 
   useEffect(() => {
-    void loadDataFromBackendOrCache();
-  }, [loadDataFromBackendOrCache]);
+    if (operator && currentView === "PATIO") {
+      void loadDataFromBackendOrCache();
+    }
+  }, [operator, currentView, loadDataFromBackendOrCache]);
 
   const handleLoadMoreCursor = async () => {
     if (!nextCursor || txLoading) return;
@@ -133,74 +172,106 @@ export default function GasoilTelemetryPage() {
     }
   };
 
+  const handleLoginSuccess = (profile: OperatorProfileDTO) => {
+    setOperator(profile);
+    setCurrentView(profile.role === "ADMINISTRADOR" ? "ADMIN" : "PATIO");
+  };
+
+  const handleLogout = () => {
+    setOperator(null);
+    setTransactions([]);
+    setBalance(null);
+    setCurrentView("PATIO");
+  };
+
+  // Pantalla de carga mientras se valida la cookie HttpOnly
+  if (authChecking) {
+    return (
+      <main className="flex min-h-[90vh] flex-col items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-9 w-9 animate-spin text-amber-500" />
+          <p className="text-sm font-medium text-slate-400">
+            Verificando credenciales corporativas...
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  // Si no está autenticado, renderizar la pantalla de Login empresarial
+  if (!operator) {
+    return (
+      <main className="min-h-screen bg-[#090d16] text-slate-100">
+        <LoginScreen onLoginSuccess={handleLoginSuccess} />
+      </main>
+    );
+  }
+
+  // Si está autenticado, renderizar la interfaz según el rol y la vista activa
   return (
-    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
-      {/* Encabezado Principal */}
-      <header className="flex flex-col gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20">
-            <Gauge className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-slate-100 sm:text-2xl">
-              Sistema de Telemetría e Inventario de Gasoil
-            </h1>
-            <p className="text-xs text-slate-400">
-              Arquitectura DDD 3NF • UUIDv7 • PWA Offline-First (Dexie.js) • S3 WebP SHA-256 • Zero-Trust RS256
-            </p>
-          </div>
-        </div>
-      </header>
-
-      {/* 1. Autenticación Zero-Trust RS256 en Cookies HttpOnly */}
-      <AuthBanner />
-
-      {/* 2. Estado de Sincronización Offline (IndexedDB sync_queue + Service Worker) */}
-      <SyncQueueStatus
-        isOnline={isOnline}
-        isSyncing={isSyncing}
-        swRegistered={swRegistered}
-        queueItems={queueItems}
-        lastSyncMessage={lastSyncMessage}
-        simulatedOffline={simulatedOffline}
-        onToggleSimulatedOffline={() => setSimulatedOffline((prev) => !prev)}
-        onTriggerManualSync={triggerManualSync}
-        onRemoveQueueItem={removeQueueItem}
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+      {/* Barra Superior con Identidad y Cierre de Sesión */}
+      <UserNavBar
+        operator={operator}
+        onLogout={handleLogout}
+        onProfileUpdated={(updated) => setOperator(updated)}
+        currentView={currentView}
+        onViewChange={setCurrentView}
       />
 
-      {/* 3. Balance Volumétrico en Tiempo Real (SQL SUM(CASE...)) */}
-      <BalanceDashboard
-        balance={balance}
-        loading={balanceLoading}
-        onRefresh={() => void loadDataFromBackendOrCache()}
-      />
-
-      {/* 4. Grid Principal: Formulario Reactivo + Bitácora con Cursor Pagination */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5">
-          <TransactionForm
+      {/* Vista de Panel de Administración Corporativa */}
+      {currentView === "ADMIN" ? (
+        <AdminDashboard />
+      ) : (
+        /* Vista Operativa de Patio (PWA Offline-First) */
+        <div className="space-y-6">
+          {/* 1. Estado de Sincronización Offline */}
+          <SyncQueueStatus
             isOnline={isOnline}
-            simulatedOffline={simulatedOffline}
-            onTransactionSaved={() => void loadDataFromBackendOrCache()}
+            isSyncing={isSyncing}
+            swRegistered={swRegistered}
+            queueItems={queueItems}
+            lastSyncMessage={lastSyncMessage}
+            onTriggerManualSync={triggerManualSync}
+            onRemoveQueueItem={removeQueueItem}
           />
-        </div>
 
-        <div className="lg:col-span-7">
-          <TransactionHistory
-            transactions={transactions}
-            loading={txLoading}
-            hasMore={hasMore}
-            filterTransactionType={filterTransactionType}
-            filterOperatorType={filterOperatorType}
-            filterOperatorName={filterOperatorName}
-            onFilterTransactionTypeChange={setFilterTransactionType}
-            onFilterOperatorTypeChange={setFilterOperatorType}
-            onFilterOperatorNameChange={setFilterOperatorName}
-            onLoadMore={() => void handleLoadMoreCursor()}
+          {/* 2. Balance Volumétrico en Tiempo Real */}
+          <BalanceDashboard
+            balance={balance}
+            loading={balanceLoading}
+            onRefresh={() => void loadDataFromBackendOrCache()}
           />
+
+          {/* 3. Grid Principal: Formulario Reactivo + Bitácora con Cursor Pagination */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <TransactionForm
+                isOnline={isOnline}
+                defaultOperatorName={operator.full_name}
+                defaultOperatorType={operator.role}
+                currentTankLevel={balance?.last_reported_tank_level_liters ?? 0}
+                onTransactionSaved={() => void loadDataFromBackendOrCache()}
+              />
+            </div>
+
+            <div className="lg:col-span-7">
+              <TransactionHistory
+                transactions={transactions}
+                loading={txLoading}
+                hasMore={hasMore}
+                filterTransactionType={filterTransactionType}
+                filterOperatorType={filterOperatorType}
+                filterOperatorName={filterOperatorName}
+                onFilterTransactionTypeChange={setFilterTransactionType}
+                onFilterOperatorTypeChange={setFilterOperatorType}
+                onFilterOperatorNameChange={setFilterOperatorName}
+                onLoadMore={() => void handleLoadMoreCursor()}
+              />
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </main>
   );
 }
-

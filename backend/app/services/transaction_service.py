@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
@@ -58,7 +59,17 @@ class FuelTransactionService:
         # 2. Procesamiento SHA-256 + conversión WebP + subida a S3 (YYYY/MM/DD/<uuid>.webp)
         stored_evidence = await storage_service.store_evidence_photo(validated_image_bytes)
 
-        # 3. Construcción de la entidad de dominio con timestamp UTC e inyección de Trace ID
+        # 3. Cálculo automático o validación del nivel final del tanque (Suma en CARGA, Resta en DESCARGA)
+        current_tank_level = await self._repository.get_latest_tank_level()
+        if dto.tank_final_level is not None:
+            effective_tank_level = dto.tank_final_level
+        else:
+            if dto.transaction_type == TransactionType.CARGA:
+                effective_tank_level = current_tank_level + dto.volume_liters
+            else:
+                effective_tank_level = max(Decimal("0.00"), current_tank_level - dto.volume_liters)
+
+        # 4. Construcción de la entidad de dominio con timestamp UTC e inyección de Trace ID
         effective_timestamp = dto.client_timestamp or datetime.now(timezone.utc)
         entity = FuelTransaction(
             timestamp=effective_timestamp,
@@ -68,7 +79,7 @@ class FuelTransactionService:
             vehicle_plate=dto.vehicle_plate,
             volume_liters=dto.volume_liters,
             purpose=dto.purpose,
-            tank_final_level=dto.tank_final_level,
+            tank_final_level=effective_tank_level,
             evidence_photo_url=stored_evidence.public_url,
             evidence_sha256=stored_evidence.sha256_hash,
             idempotency_key=dto.idempotency_key,

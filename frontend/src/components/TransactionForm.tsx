@@ -16,6 +16,7 @@ import React, { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  Calculator,
   Camera,
   CheckCircle2,
   CloudOff,
@@ -38,17 +39,22 @@ import { submitFuelTransactionMultipart } from "@/lib/api-client";
 import { enqueueOfflineTransaction } from "@/lib/sync-engine";
 import { offlineDb } from "@/lib/db";
 import { generateUuidV7 } from "@/lib/uuid7";
+import type { OperatorType } from "@/types/fuel";
 
 interface TransactionFormProps {
   isOnline: boolean;
-  simulatedOffline: boolean;
   onTransactionSaved: () => void;
+  defaultOperatorName?: string;
+  defaultOperatorType?: OperatorType;
+  currentTankLevel?: number;
 }
 
 export function TransactionForm({
   isOnline,
-  simulatedOffline,
   onTransactionSaved,
+  defaultOperatorName,
+  defaultOperatorType,
+  currentTankLevel = 0,
 }: TransactionFormProps) {
   const [compressedImage, setCompressedImage] =
     useState<EdgeCompressedImage | null>(null);
@@ -79,8 +85,36 @@ export function TransactionForm({
     },
   });
 
+  // Asignar el operador autenticado por defecto si se provee
+  useEffect(() => {
+    if (defaultOperatorName) {
+      setValue("operator_name", defaultOperatorName);
+    }
+    if (defaultOperatorType) {
+      const opRole =
+        defaultOperatorType === "CHOFER" ? "CHOFER" : "OPERADOR_INTERNO";
+      setValue("operator_type", opRole);
+    }
+  }, [defaultOperatorName, defaultOperatorType, setValue]);
+
   const watchedTransactionType = watch("transaction_type");
   const watchedOperatorType = watch("operator_type");
+  const watchedVolume = watch("volume_liters");
+  const baseLevel = currentTankLevel ?? 0;
+
+  // Cálculo automático del nivel final del tanque: Suma en CARGA, Resta en DESCARGA
+  const calculatedTankLevel = React.useMemo(() => {
+    const vol = Number(watchedVolume) || 0;
+    if (watchedTransactionType === "CARGA") {
+      return Number((baseLevel + vol).toFixed(2));
+    } else {
+      return Number(Math.max(0, baseLevel - vol).toFixed(2));
+    }
+  }, [baseLevel, watchedVolume, watchedTransactionType]);
+
+  useEffect(() => {
+    setValue("tank_final_level", calculatedTankLevel, { shouldValidate: true });
+  }, [calculatedTankLevel, setValue]);
 
   // Limpiar `vehicle_plate` cuando se desmonta del DOM (`operator_type !== 'CHOFER'`)
   useEffect(() => {
@@ -143,7 +177,7 @@ export function TransactionForm({
         ? values.purpose.trim()
         : null;
 
-    const effectiveOnline = isOnline && !simulatedOffline;
+    const effectiveOnline = isOnline;
 
     // Si estamos Offline en patio, persistimos directamente en IndexedDB (`sync_queue`)
     if (!effectiveOnline) {
@@ -414,26 +448,38 @@ export function TransactionForm({
           </div>
 
           <div>
-            <label
-              htmlFor="tank_final_level"
-              className="mb-1 block text-xs font-medium text-slate-300"
-            >
-              Nivel Físico Final del Tanque (Litros) *
-            </label>
-            <input
-              id="tank_final_level"
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="Ej. 18240.00"
-              {...register("tank_final_level")}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder-slate-500 focus:border-amber-500 focus:outline-none"
-            />
-            {errors.tank_final_level && (
-              <p className="mt-1 text-xs text-rose-400">
-                {errors.tank_final_level.message}
-              </p>
-            )}
+            <input type="hidden" {...register("tank_final_level")} />
+            <div className="rounded-lg border border-slate-700/80 bg-slate-950 p-2.5 shadow-inner space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <Calculator className="h-3.5 w-3.5 text-amber-400" />
+                  Nivel Final Calculado
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    watchedTransactionType === "CARGA"
+                      ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                      : "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                  }`}
+                >
+                  {watchedTransactionType === "CARGA" ? "+ Suma Automática" : "- Resta Automática"}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between pt-1">
+                <div className="text-[11px] font-mono text-slate-400">
+                  <span>{baseLevel.toLocaleString("es-ES", { minimumFractionDigits: 2 })} L</span>
+                  <span className="mx-1 text-slate-500 font-bold">
+                    {watchedTransactionType === "CARGA" ? "+" : "-"}
+                  </span>
+                  <span className="text-slate-200">
+                    {(Number(watchedVolume) || 0).toLocaleString("es-ES", { minimumFractionDigits: 2 })} L
+                  </span>
+                </div>
+                <div className="font-mono text-base font-black text-slate-100">
+                  {calculatedTankLevel.toLocaleString("es-ES", { minimumFractionDigits: 2 })} L
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -531,7 +577,7 @@ export function TransactionForm({
               <Loader2 className="h-4 w-4 animate-spin" />
               Procesando Transacción...
             </>
-          ) : isOnline && !simulatedOffline ? (
+          ) : isOnline ? (
             <>
               <Send className="h-4 w-4" />
               Registrar Movimiento Volumétrico

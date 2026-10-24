@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 from uuid import UUID
 
 import jwt
-from fastapi import Cookie, Depends, HTTPException, status
+from fastapi import Cookie, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,20 +37,25 @@ TransactionServiceDep = Annotated[FuelTransactionService, Depends(get_transactio
 async def get_current_operator(
     session: DbSessionDep,
     access_cookie: Annotated[Optional[str], Cookie(alias=ACCESS_COOKIE_NAME)] = None,
+    authorization: Annotated[Optional[str], Header()] = None,
 ) -> OperatorProfileDTO:
-    """Valida el JWT RS256 alojado exclusivamente en la cookie HttpOnly `gasoil_access_token`."""
-    if not access_cookie:
+    """Valida el JWT RS256 proveniente de Cookie HttpOnly o de Header Authorization (soporte CLI)."""
+    raw_token = access_cookie
+    if not raw_token and authorization and authorization.startswith("Bearer "):
+        raw_token = authorization.split("Bearer ", 1)[1].strip()
+
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
-                "code": "MISSING_AUTH_COOKIE",
-                "message": "Sesión no autenticada. No se encontró la cookie HttpOnly de acceso.",
+                "code": "MISSING_AUTH_CREDENTIALS",
+                "message": "Sesión no autenticada. No se encontró la cookie HttpOnly ni el Bearer token.",
                 "trace_id": get_trace_id(),
             },
         )
 
     try:
-        claims = decode_asymmetric_jwt(access_cookie, expected_type="access")
+        claims = decode_asymmetric_jwt(raw_token, expected_type="access")
         username = str(claims["sub"])
         jti = str(claims["jti"])
         exp_ts = int(claims["exp"])
@@ -108,6 +113,22 @@ async def get_current_operator(
         session_expires_at=datetime.fromtimestamp(exp_ts, tz=timezone.utc),
         trace_id=get_trace_id(),
     )
+
+
+async def get_current_admin(
+    current_operator: Annotated[OperatorProfileDTO, Depends(get_current_operator)],
+) -> OperatorProfileDTO:
+    """Verifica que el usuario autenticado tenga el rol estricto de ADMINISTRADOR."""
+    if current_operator.role != OperatorType.ADMINISTRADOR:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "FORBIDDEN_ADMIN_ACCESS",
+                "message": "Acceso denegado. Se requieren credenciales de Administrador.",
+                "trace_id": get_trace_id(),
+            },
+        )
+    return current_operator
 
 
 async def get_optional_operator_id(

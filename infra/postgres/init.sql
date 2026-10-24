@@ -33,7 +33,7 @@ BEGIN
         CREATE TYPE transaction_type_enum AS ENUM ('CARGA', 'DESCARGA');
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'operator_type_enum') THEN
-        CREATE TYPE operator_type_enum AS ENUM ('OPERADOR_INTERNO', 'CHOFER');
+        CREATE TYPE operator_type_enum AS ENUM ('OPERADOR_INTERNO', 'CHOFER', 'ADMINISTRADOR');
     END IF;
 END$$;
 
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS fuel_transactions (
 
     -- Restricciones de Integridad de Dominio (CHECK CONSTRAINTS)
     CONSTRAINT ck_fuel_transactions_vehicle_plate_required
-        CHECK (operator_type = 'OPERADOR_INTERNO' OR (vehicle_plate IS NOT NULL AND length(trim(vehicle_plate)) > 0)),
+        CHECK (operator_type != 'CHOFER' OR (vehicle_plate IS NOT NULL AND length(trim(vehicle_plate)) > 0)),
     CONSTRAINT ck_fuel_transactions_volume_positive
         CHECK (volume_liters > 0),
     CONSTRAINT ck_fuel_transactions_purpose_on_discharge

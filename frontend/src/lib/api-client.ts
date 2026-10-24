@@ -13,6 +13,8 @@ import { generateUuidV7 } from "@/lib/uuid7";
 import type {
   CursorPaginatedTransactionsDTO,
   FuelTransactionDTO,
+  OperatorAccountListItemDTO,
+  OperatorCreateRequestDTO,
   OperatorProfileDTO,
   OperatorType,
   TransactionType,
@@ -267,4 +269,73 @@ export async function fetchAuthenticatedOperator(): Promise<OperatorProfileDTO |
  */
 export async function logoutOperatorSession(): Promise<void> {
   await fetchWithZeroTrust("/auth/logout", { method: "POST" }, false);
+}
+
+/**
+ * [ADMIN] Obtiene la lista completa de operadores y choferes registrados.
+ */
+export async function fetchAdminOperators(): Promise<OperatorAccountListItemDTO[]> {
+  const response = await fetchWithZeroTrust("/admin/operators", { method: "GET" });
+  return parseJsonOrThrow<OperatorAccountListItemDTO[]>(response);
+}
+
+/**
+ * [ADMIN] Registra un nuevo operador o chofer para acceso Web y CLI.
+ */
+export async function createAdminOperator(
+  payload: OperatorCreateRequestDTO
+): Promise<OperatorAccountListItemDTO> {
+  const response = await fetchWithZeroTrust("/admin/operators", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<OperatorAccountListItemDTO>(response);
+}
+
+/**
+ * [ADMIN] Activa o desactiva la cuenta de un operador / chofer.
+ */
+export async function toggleAdminOperatorStatus(
+  operatorId: string
+): Promise<OperatorAccountListItemDTO> {
+  const response = await fetchWithZeroTrust(
+    `/admin/operators/${operatorId}/toggle-active`,
+    { method: "PATCH" }
+  );
+  return parseJsonOrThrow<OperatorAccountListItemDTO>(response);
+}
+
+/**
+ * [ADMIN] Obtiene el registro global de transacciones con evidencias completas.
+ */
+export async function fetchAdminAllTransactions(
+  limit = 200
+): Promise<FuelTransactionDTO[]> {
+  const response = await fetchWithZeroTrust(
+    `/admin/transactions/all?limit=${limit}`,
+    { method: "GET" }
+  );
+  return parseJsonOrThrow<FuelTransactionDTO[]>(response);
+}
+
+/**
+ * Resuelve la URL de la evidencia fotográfica garantizando visualización sin bloqueos de red o S3 privado.
+ */
+export function resolveEvidenceUrl(url: string | null | undefined): string {
+  if (!url) return "";
+  const apiBase =
+    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+
+  if (url.includes("/gasoil-evidence-bucket/")) {
+    const objectKey = url.split("/gasoil-evidence-bucket/")[1];
+    return `${apiBase}/evidence/${objectKey}`;
+  }
+
+  if (url.startsWith("/api/v1/")) {
+    const baseHost = apiBase.replace("/api/v1", "");
+    return `${baseHost}${url}`;
+  }
+
+  return url;
 }

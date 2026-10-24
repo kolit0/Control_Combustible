@@ -41,7 +41,7 @@ services:
       --maxmemory 256mb
       --maxmemory-policy volatile-lru
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${REDIS_PORT:-6380}:6379"
     volumes:
       - redis_data:/data
     healthcheck:

@@ -3,12 +3,18 @@ title Gasoil Telemetry - Iniciar Sistema Completo con Docker
 cd /d "%~dp0"
 
 echo ============================================================
-echo 1. Verificando y liberando puertos en Windows (3000, 8000)...
+echo 1. Verificando y liberando puertos en Windows (3000, 8000, 6379, 6380)...
 echo ============================================================
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :3000 ^| findstr LISTENING') do (
     taskkill /F /PID %%a >nul 2>&1
 )
 for /f "tokens=5" %%a in ('netstat -aon ^| findstr :8000 ^| findstr LISTENING') do (
+    taskkill /F /PID %%a >nul 2>&1
+)
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr :6379 ^| findstr LISTENING') do (
+    taskkill /F /PID %%a >nul 2>&1
+)
+for /f "tokens=5" %%a in ('netstat -aon ^| findstr :6380 ^| findstr LISTENING') do (
     taskkill /F /PID %%a >nul 2>&1
 )
 

@@ -196,7 +196,7 @@ class FuelTransaction(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "operator_type = 'OPERADOR_INTERNO' OR (vehicle_plate IS NOT NULL AND length(trim(vehicle_plate)) > 0)",
+            "operator_type != 'CHOFER' OR (vehicle_plate IS NOT NULL AND length(trim(vehicle_plate)) > 0)",
             name="ck_fuel_transactions_vehicle_plate_required",
         ),
         CheckConstraint(

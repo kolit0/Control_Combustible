@@ -4,7 +4,23 @@
 
 export type TransactionType = "CARGA" | "DESCARGA";
 
-export type OperatorType = "OPERADOR_INTERNO" | "CHOFER";
+export type OperatorType = "OPERADOR_INTERNO" | "CHOFER" | "ADMINISTRADOR";
+
+export interface OperatorAccountListItemDTO {
+  id: string;
+  username: string;
+  full_name: string;
+  role: OperatorType;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface OperatorCreateRequestDTO {
+  username: string;
+  password: string;
+  full_name: string;
+  role: OperatorType;
+}
 
 export type SyncQueueItemStatus =
   | "PENDING"

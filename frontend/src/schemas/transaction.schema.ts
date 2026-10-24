@@ -48,12 +48,10 @@ export const fuelTransactionFormSchema = z
       .optional()
       .or(z.literal("")),
     tank_final_level: z.coerce
-      .number({
-        required_error: "Ingrese el nivel físico final del tanque.",
-        invalid_type_error: "Ingrese un número decimal válido para el nivel del tanque.",
-      })
+      .number()
       .min(0, "El nivel final del tanque no puede ser negativo.")
-      .max(99999999.99, "El nivel excede la escala máxima permitida."),
+      .optional()
+      .default(0),
   })
   .superRefine((data, ctx) => {
     // Regla 1: Placa del camión obligatoria si el rol es CHOFER

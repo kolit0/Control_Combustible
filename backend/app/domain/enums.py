@@ -13,7 +13,8 @@ class TransactionType(StrEnum):
 
 
 class OperatorType(StrEnum):
-    """Clasificación del responsable que ejecuta la maniobra en patio."""
+    """Clasificación del responsable que ejecuta la maniobra en patio o administra el sistema."""
 
     OPERADOR_INTERNO = "OPERADOR_INTERNO"
     CHOFER = "CHOFER"
+    ADMINISTRADOR = "ADMINISTRADOR"

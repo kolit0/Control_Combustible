@@ -11,7 +11,7 @@ import time
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from sqlalchemy import event, select
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -113,6 +113,14 @@ async def init_database_and_seed() -> None:
     global engine, AsyncSessionLocal
 
     try:
+        if not str(engine.url).startswith("sqlite"):
+            try:
+                async with engine.begin() as conn:
+                    await conn.execute(
+                        text("ALTER TYPE operator_type_enum ADD VALUE IF NOT EXISTS 'ADMINISTRADOR';")
+                    )
+            except Exception:
+                pass
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     except Exception as exc:
@@ -132,6 +140,34 @@ async def init_database_and_seed() -> None:
             await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as session:
+        # 1. Asegurar cuenta del Administrador General
+        stmt_admin = select(OperatorAccount).where(
+            OperatorAccount.username == settings.DEFAULT_ADMIN_USERNAME
+        )
+        res_admin = await session.execute(stmt_admin)
+        existing_admin = res_admin.scalar_one_or_none()
+
+        if existing_admin is None:
+            admin_account = OperatorAccount(
+                username=settings.DEFAULT_ADMIN_USERNAME,
+                full_name=settings.DEFAULT_ADMIN_FULL_NAME,
+                role=OperatorType.ADMINISTRADOR,
+                hashed_password=hash_password(settings.DEFAULT_ADMIN_PASSWORD),
+                is_active=True,
+            )
+            session.add(admin_account)
+            await session.commit()
+            logger.info(
+                "Cuenta de administrador general aprovisionada en base de datos.",
+                extra={
+                    "extra_data": {
+                        "username": settings.DEFAULT_ADMIN_USERNAME,
+                        "role": OperatorType.ADMINISTRADOR.value,
+                    }
+                },
+            )
+
+        # 2. Asegurar cuenta de Operador de Patio
         stmt = select(OperatorAccount).where(
             OperatorAccount.username == settings.DEFAULT_OPERATOR_USERNAME
         )

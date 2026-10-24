@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from app.api.deps import TransactionServiceDep, get_optional_operator_id
 from app.core.logging import get_trace_id
 from app.domain.enums import OperatorType, TransactionType
+from app.infrastructure.storage import storage_service
 from app.middlewares.media_validator import validate_and_read_evidence_image
 from app.schemas.transaction import (
     CursorPaginatedTransactionsDTO,
@@ -189,4 +190,35 @@ async def list_fuel_transactions(
         transaction_type=transaction_type,
         operator_type=operator_type,
         operator_name=operator_name,
+    )
+
+
+@router.get(
+    "/evidence/{file_path:path}",
+    summary="Entrega la evidencia fotográfica WebP directamente desde MinIO S3 o contingencia local",
+)
+async def get_evidence_image(file_path: str) -> Response:
+    """Sirve la imagen de evidencia fotográfica con cabeceras de caché HTTP para el frontend."""
+    clean_path = file_path.replace("\\", "/").lstrip("/")
+    if clean_path.startswith("gasoil-evidence-bucket/"):
+        clean_path = clean_path.split("gasoil-evidence-bucket/", 1)[1]
+
+    image_bytes = await storage_service.get_evidence_bytes(clean_path)
+    if not image_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "EVIDENCE_NOT_FOUND",
+                "message": f"No se encontró la evidencia fotográfica: {clean_path}",
+                "trace_id": get_trace_id(),
+            },
+        )
+
+    return Response(
+        content=image_bytes,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=86400, immutable",
+            "Content-Disposition": f'inline; filename="{clean_path.split("/")[-1]}"',
+        },
     )

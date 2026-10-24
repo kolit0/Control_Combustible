@@ -13,9 +13,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
 import boto3
 from botocore.client import Config as BotoConfig
@@ -141,22 +143,61 @@ class S3EvidenceStorageService:
         )
 
     def ensure_bucket_exists(self) -> None:
-        """Verifica o crea automáticamente el bucket S3 en MinIO al iniciar."""
+        """Verifica o crea automáticamente el bucket S3 en MinIO y aplica política pública de lectura."""
         if self._force_local_fallback:
             return
         try:
             s3 = self._create_boto_client()
-            s3.head_bucket(Bucket=self._bucket)
-        except ClientError as exc:
-            error_code = str(exc.response.get("Error", {}).get("Code", ""))
-            if error_code in ("404", "NoSuchBucket"):
-                try:
+            try:
+                s3.head_bucket(Bucket=self._bucket)
+            except ClientError as exc:
+                error_code = str(exc.response.get("Error", {}).get("Code", ""))
+                if error_code in ("404", "NoSuchBucket"):
                     s3.create_bucket(Bucket=self._bucket)
                     logger.info(f"Bucket S3 '{self._bucket}' creado automáticamente.")
-                except Exception:
-                    pass
+
+            # Política pública de lectura (s3:GetObject) para visualización sin restricciones en el navegador
+            public_policy = {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Sid": "PublicReadGetObject",
+                        "Effect": "Allow",
+                        "Principal": "*",
+                        "Action": ["s3:GetObject"],
+                        "Resource": [f"arn:aws:s3:::{self._bucket}/*"],
+                    }
+                ],
+            }
+            try:
+                s3.put_bucket_policy(Bucket=self._bucket, Policy=json.dumps(public_policy))
+            except Exception:
+                pass
         except Exception:
             pass
+
+    def get_evidence_bytes_sync(self, object_key: str) -> Optional[bytes]:
+        """Recupera los bytes de una evidencia fotográfica desde MinIO o almacenamiento local de contingencia."""
+        # 1. Intentar desde MinIO S3
+        if not self._force_local_fallback:
+            try:
+                s3 = self._create_boto_client()
+                resp = s3.get_object(Bucket=self._bucket, Key=object_key)
+                return resp["Body"].read()
+            except Exception:
+                pass
+
+        # 2. Intentar desde almacenamiento local de contingencia
+        clean_key = object_key.replace("\\", "/").lstrip("/")
+        target_path = self._local_fallback_root / clean_key
+        if target_path.exists():
+            return target_path.read_bytes()
+
+        return None
+
+    async def get_evidence_bytes(self, object_key: str) -> Optional[bytes]:
+        """Recupera de manera no bloqueante los bytes de la fotografía."""
+        return await asyncio.to_thread(self.get_evidence_bytes_sync, object_key)
 
     async def store_evidence_photo(self, raw_bytes: bytes) -> StoredEvidenceResult:
         """Procesa y sube de manera no bloqueante la evidencia fotográfica al bucket S3."""

@@ -93,10 +93,14 @@ class Settings(BaseSettings):
     COOKIE_SECURE: bool = Field(default=False)
     COOKIE_DOMAIN: str | None = Field(default=None)
 
-    # Operador por defecto (Seed para inicio rápido en patio)
+    # Operador y Administrador por defecto (Seed inicial para puesta en marcha)
     DEFAULT_OPERATOR_USERNAME: str = Field(default="operador_patio")
     DEFAULT_OPERATOR_PASSWORD: str = Field(default="GasoilPatio#2026!")
     DEFAULT_OPERATOR_FULL_NAME: str = Field(default="Carlos Mendoza (Supervisor Patio)")
+
+    DEFAULT_ADMIN_USERNAME: str = Field(default="admin_general")
+    DEFAULT_ADMIN_PASSWORD: str = Field(default="GasoilAdmin#2026!")
+    DEFAULT_ADMIN_FULL_NAME: str = Field(default="Administrador General de Telemetría")
 
     # Políticas de Protección de API
     CORS_ALLOWED_ORIGINS: Annotated[List[str], NoDecode] = Field(

@@ -74,12 +74,12 @@ class FuelTransactionCreateDTO(BaseModel):
         description="Motivo de uso o destino del combustible (Obligatorio cuando transaction_type == 'DESCARGA').",
         examples=["Ruta Logística Centro - Camión Cisterna #14"],
     )
-    tank_final_level: Decimal = Field(
-        ...,
+    tank_final_level: Optional[Decimal] = Field(
+        default=None,
         ge=Decimal("0.00"),
         max_digits=10,
         decimal_places=2,
-        description="Lectura física final del tanque de reserva principal en litros.",
+        description="Lectura física final del tanque (calculada automáticamente si no se provee).",
         examples=[Decimal("18240.00")],
     )
     idempotency_key: UUID = Field(

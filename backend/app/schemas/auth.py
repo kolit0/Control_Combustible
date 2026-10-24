@@ -42,3 +42,48 @@ class OperatorProfileDTO(BaseModel):
     role: OperatorType = Field(..., description="Rol operativo asignado.")
     session_expires_at: datetime = Field(..., description="Expiración UTC del Access Token actual.")
     trace_id: str = Field(..., description="Trace ID de la operación de autenticación.")
+
+
+class OperatorCreateRequestDTO(BaseModel):
+    """DTO para registrar una nueva cuenta de Operador o Chofer desde el panel Admin."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    username: str = Field(
+        ...,
+        min_length=3,
+        max_length=64,
+        description="Identificador único para web y CLI.",
+        examples=["chofer_ramirez"],
+    )
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=128,
+        description="Contraseña de acceso inicial.",
+        examples=["ChoferPass#2026"],
+    )
+    full_name: str = Field(
+        ...,
+        min_length=3,
+        max_length=100,
+        description="Nombre completo del trabajador o transportista.",
+        examples=["Pedro Ramírez"],
+    )
+    role: OperatorType = Field(
+        default=OperatorType.OPERADOR_INTERNO,
+        description="Rol del usuario: 'OPERADOR_INTERNO', 'CHOFER' o 'ADMINISTRADOR'.",
+    )
+
+
+class OperatorAccountListItemDTO(BaseModel):
+    """Información administrativa de cuenta de operador para el portal corporativo."""
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: UUID = Field(..., description="UUIDv7 de la cuenta.")
+    username: str = Field(..., description="Nombre de usuario.")
+    full_name: str = Field(..., description="Nombre completo.")
+    role: OperatorType = Field(..., description="Rol asignado.")
+    is_active: bool = Field(..., description="Estado de acceso a la plataforma y CLI.")
+    created_at: datetime = Field(..., description="Fecha de creación UTC.")

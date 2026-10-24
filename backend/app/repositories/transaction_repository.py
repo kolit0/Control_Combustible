@@ -68,6 +68,17 @@ class FuelTransactionRepository:
         await self._session.refresh(entity)
         return entity
 
+    async def get_latest_tank_level(self) -> Decimal:
+        """Obtiene la lectura más reciente del nivel de tanque para cálculos automáticos."""
+        stmt = (
+            select(FuelTransaction.tank_final_level)
+            .order_by(FuelTransaction.timestamp.desc(), FuelTransaction.id.desc())
+            .limit(1)
+        )
+        result = await self._session.execute(stmt)
+        level = result.scalar_one_or_none()
+        return Decimal(str(level)) if level is not None else Decimal("0.00")
+
     async def list_cursor_paginated(
         self,
         limit: int = 20,

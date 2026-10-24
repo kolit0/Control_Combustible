@@ -26,8 +26,6 @@ interface SyncQueueStatusProps {
   swRegistered: boolean;
   queueItems: OfflineSyncQueueRecord[];
   lastSyncMessage: string | null;
-  simulatedOffline: boolean;
-  onToggleSimulatedOffline: () => void;
   onTriggerManualSync: () => Promise<void>;
   onRemoveQueueItem: (idempotencyKey: string) => Promise<void>;
 }
@@ -38,12 +36,10 @@ export function SyncQueueStatus({
   swRegistered,
   queueItems,
   lastSyncMessage,
-  simulatedOffline,
-  onToggleSimulatedOffline,
   onTriggerManualSync,
   onRemoveQueueItem,
 }: SyncQueueStatusProps) {
-  const effectiveOnline = isOnline && !simulatedOffline;
+  const effectiveOnline = isOnline;
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow-lg">
@@ -80,29 +76,17 @@ export function SyncQueueStatus({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleSimulatedOffline}
-            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-              simulatedOffline
-                ? "border-amber-500/50 bg-amber-500/20 text-amber-200"
-                : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            {simulatedOffline
-              ? "Desactivar Simulación Offline"
-              : "Simular Corte de Red en Patio"}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onTriggerManualSync()}
-            disabled={!effectiveOnline || isSyncing || queueItems.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-            {isSyncing ? "Sincronizando..." : "Drenar Cola Ahora"}
-          </button>
+          {queueItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void onTriggerManualSync()}
+              disabled={!effectiveOnline || isSyncing}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40 transition"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+              {isSyncing ? "Sincronizando..." : "Sincronizar Cola Ahora"}
+            </button>
+          )}
         </div>
       </div>
 
