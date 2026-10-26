@@ -31,6 +31,8 @@ from app.core.uuid7 import uuid7
 # Mitigación OWASP contra ataques Decompression Bomb / Pixel Flood (máx 25 Megapíxeles)
 Image.MAX_IMAGE_PIXELS = 25_000_000
 
+BACKEND_ROOT_DIR = Path(__file__).resolve().parents[2]
+
 
 @dataclass(frozen=True)
 class StoredEvidenceResult:
@@ -48,8 +50,9 @@ class S3EvidenceStorageService:
 
     def __init__(self) -> None:
         self._bucket = settings.S3_BUCKET_NAME
-        self._local_fallback_root = Path("local_s3_fallback") / self._bucket
+        self._local_fallback_root = BACKEND_ROOT_DIR / "local_s3_fallback" / self._bucket
         self._force_local_fallback: bool = False
+        self._bucket_verified: bool = False
 
     def enable_local_fallback_mode(self, enabled: bool = True) -> None:
         """Activa el almacenamiento directo en disco local (para pruebas modulares rápidas)."""
@@ -84,6 +87,16 @@ class S3EvidenceStorageService:
             converted.save(output_buffer, format="WEBP", quality=82, method=4)
             return output_buffer.getvalue()
 
+    def _save_local_copy(self, object_key: str, webp_bytes: bytes) -> None:
+        """Guarda respaldo local en disco para garantizar disponibilidad inmediata de la imagen."""
+        try:
+            clean_key = object_key.replace("\\", "/").lstrip("/")
+            target_path = self._local_fallback_root / clean_key
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_bytes(webp_bytes)
+        except Exception:
+            pass
+
     def _upload_sync(self, raw_bytes: bytes) -> StoredEvidenceResult:
         """Ejecuta el procesamiento WebP, cálculo SHA-256 y subida al bucket S3."""
         webp_bytes = self._normalize_to_webp(raw_bytes)
@@ -93,8 +106,13 @@ class S3EvidenceStorageService:
         file_uuid = uuid7()
         object_key = f"{now_utc:%Y/%m/%d}/{file_uuid}.webp"
 
+        # Guardar siempre una copia local de respaldo para asegurar visualización sin fallos
+        self._save_local_copy(object_key, webp_bytes)
+
         if not self._force_local_fallback:
             try:
+                if not self._bucket_verified:
+                    self.ensure_bucket_exists()
                 s3_client = self._create_boto_client()
                 s3_client.put_object(
                     Bucket=self._bucket,
@@ -130,10 +148,6 @@ class S3EvidenceStorageService:
                     extra={"extra_data": {"object_key": object_key, "reason": str(exc)}},
                 )
 
-        # Contingencia local para desarrollo sin MinIO levantado o pruebas modulares
-        target_path = self._local_fallback_root / object_key
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path.write_bytes(webp_bytes)
         fallback_url = f"{settings.S3_PUBLIC_URL.rstrip('/')}/{self._bucket}/{object_key}"
         return StoredEvidenceResult(
             object_key=object_key,
@@ -156,7 +170,6 @@ class S3EvidenceStorageService:
                     s3.create_bucket(Bucket=self._bucket)
                     logger.info(f"Bucket S3 '{self._bucket}' creado automáticamente.")
 
-            # Política pública de lectura (s3:GetObject) para visualización sin restricciones en el navegador
             public_policy = {
                 "Version": "2012-10-17",
                 "Statement": [
@@ -173,25 +186,36 @@ class S3EvidenceStorageService:
                 s3.put_bucket_policy(Bucket=self._bucket, Policy=json.dumps(public_policy))
             except Exception:
                 pass
+            self._bucket_verified = True
         except Exception:
             pass
 
     def get_evidence_bytes_sync(self, object_key: str) -> Optional[bytes]:
-        """Recupera los bytes de una evidencia fotográfica desde MinIO o almacenamiento local de contingencia."""
-        # 1. Intentar desde MinIO S3
+        """Recupera los bytes de una evidencia fotográfica desde almacenamiento local o MinIO S3."""
+        clean_key = object_key.replace("\\", "/").lstrip("/")
+        if clean_key.startswith(f"{self._bucket}/"):
+            clean_key = clean_key.split(f"{self._bucket}/", 1)[1]
+
+        # 1. Revisar primero en el directorio local (instantáneo y sin latencia de red)
+        for root_candidate in (
+            self._local_fallback_root,
+            Path("local_s3_fallback") / self._bucket,
+        ):
+            target_path = root_candidate / clean_key
+            if target_path.exists() and target_path.is_file():
+                return target_path.read_bytes()
+
+        # 2. Intentar desde MinIO S3
         if not self._force_local_fallback:
             try:
                 s3 = self._create_boto_client()
-                resp = s3.get_object(Bucket=self._bucket, Key=object_key)
-                return resp["Body"].read()
+                resp = s3.get_object(Bucket=self._bucket, Key=clean_key)
+                data = resp["Body"].read()
+                if data:
+                    self._save_local_copy(clean_key, data)
+                    return data
             except Exception:
                 pass
-
-        # 2. Intentar desde almacenamiento local de contingencia
-        clean_key = object_key.replace("\\", "/").lstrip("/")
-        target_path = self._local_fallback_root / clean_key
-        if target_path.exists():
-            return target_path.read_bytes()
 
         return None
 

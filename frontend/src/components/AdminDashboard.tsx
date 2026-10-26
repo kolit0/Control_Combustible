@@ -1,46 +1,39 @@
 "use client";
 
 /**
- * Panel de Administración Corporativa de Telemetría Gasoil.
+ * Panel de Administración Corporativa Vencatalyst.
  *
- * Características:
- * 1. Auditoría global de todas las transacciones y visor de evidencias S3 en alta definición.
- * 2. Visualizador del hash de integridad criptográfico SHA-256 de cada fotografía.
- * 3. Gestión y alta de cuentas de Operarios y Choferes (Web & CLI).
- * 4. Activación y revocación inmediata de acceso.
- * 5. Guía de integración de comandos para terminales CLI.
+ * Funcionalidades:
+ * 1. Supervisión global de todos los movimientos de gasoil registrados, KPIs de inventario
+ *    y visor de imágenes de respaldo en alta definición.
+ * 2. Gestión integral de usuarios (Crear, Editar nombre/rol/contraseña, Activar/Desactivar y Eliminar).
  */
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Clock,
+  Edit3,
   ExternalLink,
   Eye,
-  FileText,
-  Fuel,
   Image as ImageIcon,
-  KeyRound,
   Layers,
-  Power,
   RefreshCw,
   Search,
-  Shield,
-  Terminal,
-  Truck,
-  UserCheck,
+  Trash2,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
 import {
   createAdminOperator,
+  deleteAdminOperator,
   fetchAdminAllTransactions,
   fetchAdminOperators,
   fetchRealtimeVolumetricBalance,
   resolveEvidenceUrl,
   toggleAdminOperatorStatus,
+  updateAdminOperator,
 } from "@/lib/api-client";
 import type {
   FuelTransactionDTO,
@@ -49,33 +42,47 @@ import type {
   VolumetricBalanceDTO,
 } from "@/types/fuel";
 
-export function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState<"TRANSACTIONS" | "USERS">("TRANSACTIONS");
+interface AdminDashboardProps {
+  currentAdminId?: string;
+}
 
-  // Estados de Transacciones y Balance
+export function AdminDashboard({ currentAdminId }: AdminDashboardProps) {
+  const [activeTab, setActiveTab] = useState<"TRANSACTIONS" | "USERS">(
+    "TRANSACTIONS"
+  );
+
+  // Estados de Movimientos y Balance
   const [transactions, setTransactions] = useState<FuelTransactionDTO[]>([]);
   const [balance, setBalance] = useState<VolumetricBalanceDTO | null>(null);
   const [loadingTx, setLoadingTx] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("");
 
-  // Modal de Evidencia Fotográfica S3
+  // Modal de Evidencia Fotográfica
   const [selectedTx, setSelectedTx] = useState<FuelTransactionDTO | null>(null);
+  const [modalImgError, setModalImgError] = useState(false);
 
-  // Estados de Gestión de Cuentas
+  // Estados de Gestión de Usuarios
   const [operators, setOperators] = useState<OperatorAccountListItemDTO[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [userError, setUserError] = useState<string | null>(null);
   const [userSuccess, setUserSuccess] = useState<string | null>(null);
 
-  // Formulario de Nuevo Operador/Chofer
+  // Formulario de Nuevo Usuario
   const [newFullName, setNewFullName] = useState("");
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<OperatorType>("OPERADOR_INTERNO");
   const [creatingUser, setCreatingUser] = useState(false);
 
-  // Cargar datos
+  // Modal de Edición de Usuario
+  const [editingUser, setEditingUser] =
+    useState<OperatorAccountListItemDTO | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editRole, setEditRole] = useState<OperatorType>("OPERADOR_INTERNO");
+  const [editPassword, setEditPassword] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const loadAdminData = useCallback(async () => {
     setLoadingTx(true);
     setLoadingUsers(true);
@@ -89,7 +96,7 @@ export function AdminDashboard() {
       setBalance(bal);
       setOperators(opList);
     } catch (err) {
-      console.error("Error cargando panel admin:", err);
+      console.error("Error cargando datos administrativos:", err);
     } finally {
       setLoadingTx(false);
       setLoadingUsers(false);
@@ -100,11 +107,10 @@ export function AdminDashboard() {
     void loadAdminData();
   }, [loadAdminData]);
 
-  // Manejar creación de operador
   const handleCreateOperator = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFullName.trim() || !newUsername.trim() || !newPassword) {
-      setUserError("Por favor complete todos los campos del nuevo usuario.");
+      setUserError("Por favor complete todos los campos obligatorios.");
       return;
     }
 
@@ -121,68 +127,164 @@ export function AdminDashboard() {
       });
       setOperators((prev) => [created, ...prev]);
       setUserSuccess(
-        `Usuario @${created.username} (${created.role}) creado exitosamente para Web y CLI.`
+        `Usuario @${created.username} (${created.full_name}) registrado exitosamente.`
       );
       setNewFullName("");
       setNewUsername("");
       setNewPassword("");
     } catch (err) {
-      setUserError(err instanceof Error ? err.message : "Error al registrar el usuario.");
+      setUserError(
+        err instanceof Error ? err.message : "Error al registrar el usuario."
+      );
     } finally {
       setCreatingUser(false);
     }
   };
 
-  // Manejar activación / desactivación
   const handleToggleStatus = async (opId: string) => {
+    setUserError(null);
+    setUserSuccess(null);
     try {
       const updated = await toggleAdminOperatorStatus(opId);
       setOperators((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item))
       );
+      setUserSuccess(
+        `Estado de @${updated.username} actualizado a ${updated.is_active ? "Activo" : "Inactivo"}.`
+      );
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Error al modificar estado.");
+      setUserError(
+        err instanceof Error ? err.message : "Error al cambiar el estado."
+      );
     }
   };
 
-  // Filtrado de transacciones
+  const openEditModal = (op: OperatorAccountListItemDTO) => {
+    setEditingUser(op);
+    setEditFullName(op.full_name);
+    setEditRole(op.role);
+    setEditPassword("");
+    setUserError(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setSavingEdit(true);
+    setUserError(null);
+    setUserSuccess(null);
+    try {
+      const payload: {
+        full_name?: string;
+        role?: OperatorType;
+        password?: string;
+      } = {
+        full_name: editFullName.trim(),
+        role: editRole,
+      };
+      if (editPassword.trim()) {
+        payload.password = editPassword.trim();
+      }
+      const updated = await updateAdminOperator(editingUser.id, payload);
+      setOperators((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      setUserSuccess(
+        `Datos del usuario @${updated.username} actualizados correctamente.`
+      );
+      setEditingUser(null);
+    } catch (err) {
+      setUserError(
+        err instanceof Error ? err.message : "No se pudo actualizar el usuario."
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteOperator = async (op: OperatorAccountListItemDTO) => {
+    if (
+      !window.confirm(
+        `¿Está seguro que desea eliminar la cuenta de ${op.full_name} (@${op.username})?`
+      )
+    ) {
+      return;
+    }
+    setUserError(null);
+    setUserSuccess(null);
+    try {
+      await deleteAdminOperator(op.id);
+      setOperators((prev) => prev.filter((item) => item.id !== op.id));
+      setUserSuccess(`Cuenta @${op.username} eliminada del sistema.`);
+    } catch (err) {
+      setUserError(
+        err instanceof Error ? err.message : "No se pudo eliminar la cuenta."
+      );
+    }
+  };
+
   const filteredTransactions = transactions.filter((tx) => {
     const matchesSearch =
       tx.operator_name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      (tx.vehicle_plate && tx.vehicle_plate.toLowerCase().includes(searchFilter.toLowerCase())) ||
-      (tx.purpose && tx.purpose.toLowerCase().includes(searchFilter.toLowerCase()));
-    const matchesType = typeFilter === "" || tx.transaction_type === typeFilter;
+      (tx.vehicle_plate &&
+        tx.vehicle_plate.toLowerCase().includes(searchFilter.toLowerCase())) ||
+      (tx.purpose &&
+        tx.purpose.toLowerCase().includes(searchFilter.toLowerCase()));
+    const matchesType =
+      typeFilter === "" || tx.transaction_type === typeFilter;
     return matchesSearch && matchesType;
   });
 
+  const formatRoleBadge = (role: OperatorType) => {
+    if (role === "ADMINISTRADOR") {
+      return (
+        <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold text-white">
+          Administrador
+        </span>
+      );
+    }
+    if (role === "CHOFER") {
+      return (
+        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+          Chofer
+        </span>
+      );
+    }
+    return (
+      <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
+        Operador Interno
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-6">
-      {/* Selector de Pestañas del Panel Admin */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-3">
-        <div className="flex items-center gap-2 rounded-xl bg-slate-900 p-1 border border-slate-800">
+      {/* Barra de Navegación del Panel Admin */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex items-center gap-2 rounded-xl bg-slate-100 p-1 border border-slate-200">
           <button
             type="button"
             onClick={() => setActiveTab("TRANSACTIONS")}
             className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
               activeTab === "TRANSACTIONS"
-                ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-[#E31B23] text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <Layers className="h-4 w-4" />
-            Auditoría de Transacciones & Evidencias S3
+            Movimientos y Evidencias ({transactions.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("USERS")}
             className={`flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
               activeTab === "USERS"
-                ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-[#E31B23] text-white shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <Users className="h-4 w-4" />
-            Gestión de Personal & CLI ({operators.length})
+            Gestión de Usuarios ({operators.length})
           </button>
         </div>
 
@@ -190,206 +292,220 @@ export function AdminDashboard() {
           type="button"
           onClick={() => void loadAdminData()}
           disabled={loadingTx || loadingUsers}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 transition disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition disabled:opacity-50"
         >
           <RefreshCw
-            className={`h-3.5 w-3.5 ${loadingTx || loadingUsers ? "animate-spin" : ""}`}
+            className={`h-3.5 w-3.5 ${
+              loadingTx || loadingUsers ? "animate-spin" : ""
+            }`}
           />
           Actualizar Datos
         </button>
       </div>
 
       {/* ========================================================================= */}
-      {/* PESTAÑA 1: AUDITORÍA DE TRANSACCIONES Y EVIDENCIAS S3                    */}
+      {/* PESTAÑA 1: SUPERVISIÓN DE MOVIMIENTOS Y EVIDENCIAS                        */}
       {/* ========================================================================= */}
       {activeTab === "TRANSACTIONS" && (
         <div className="space-y-6">
-          {/* Tarjetas de Balance Global */}
+          {/* Resumen Ejecutivo */}
           {balance && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Total Cargado
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <span className="text-xs font-semibold text-slate-500">
+                  Disponible en Tanque Principal
                 </span>
-                <div className="mt-1 font-mono text-xl font-black text-emerald-400">
-                  {balance.total_loaded_liters.toLocaleString("es-ES", {
-                    minimumFractionDigits: 2,
-                  })}{" "}
+                <div className="mt-1.5 text-2xl font-bold text-slate-900">
+                  {balance.last_reported_tank_level_liters.toLocaleString(
+                    "es-ES",
+                    { minimumFractionDigits: 2 }
+                  )}{" "}
                   L
                 </div>
-                <span className="text-[10px] text-slate-500">Entradas al tanque</span>
+                <span className="text-[11px] text-slate-400">
+                  Inventario actual calculado
+                </span>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Total Descargado
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <span className="text-xs font-semibold text-slate-500">
+                  Total Ingresos (Cargas)
                 </span>
-                <div className="mt-1 font-mono text-xl font-black text-rose-400">
-                  {balance.total_discharged_liters.toLocaleString("es-ES", {
+                <div className="mt-1.5 text-2xl font-bold text-emerald-700">
+                  +{balance.total_loaded_liters.toLocaleString("es-ES", {
                     minimumFractionDigits: 2,
                   })}{" "}
                   L
                 </div>
-                <span className="text-[10px] text-slate-500">Salidas despachadas</span>
+                <span className="text-[11px] text-slate-400">
+                  {balance.load_transactions_count} operaciones de carga
+                </span>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Balance Teórico
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <span className="text-xs font-semibold text-slate-500">
+                  Total Retiros (Despachos)
                 </span>
-                <div className="mt-1 font-mono text-xl font-black text-amber-400">
-                  {balance.theoretical_balance_liters.toLocaleString("es-ES", {
+                <div className="mt-1.5 text-2xl font-bold text-[#E31B23]">
+                  -{balance.total_discharged_liters.toLocaleString("es-ES", {
                     minimumFractionDigits: 2,
                   })}{" "}
                   L
                 </div>
-                <span className="text-[10px] text-slate-500">Cargas - Descargas</span>
+                <span className="text-[11px] text-slate-400">
+                  {balance.discharge_transactions_count} operaciones de retiro
+                </span>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Nivel Físico Tanque
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <span className="text-xs font-semibold text-slate-500">
+                  Total Movimientos Auditados
                 </span>
-                <div className="mt-1 font-mono text-xl font-black text-sky-400">
-                  {balance.last_reported_tank_level_liters.toLocaleString("es-ES", {
-                    minimumFractionDigits: 2,
-                  })}{" "}
-                  L
+                <div className="mt-1.5 text-2xl font-bold text-slate-900">
+                  {balance.total_transactions_count}
                 </div>
-                <span className="text-[10px] text-slate-500">Última lectura manual</span>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 shadow col-span-2 sm:col-span-1">
-                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                  Discrepancia
+                <span className="text-[11px] text-slate-400">
+                  Con respaldo fotográfico
                 </span>
-                <div
-                  className={`mt-1 font-mono text-xl font-black ${
-                    Math.abs(balance.discrepancy_liters) > 50
-                      ? "text-rose-400"
-                      : "text-emerald-400"
-                  }`}
-                >
-                  {balance.discrepancy_liters.toLocaleString("es-ES", {
-                    minimumFractionDigits: 2,
-                  })}{" "}
-                  L
-                </div>
-                <span className="text-[10px] text-slate-500">Físico vs Teórico</span>
               </div>
             </div>
           )}
 
           {/* Filtros de Búsqueda */}
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+              <Search className="absolute left-3.5 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                placeholder="Buscar por responsable, placa o motivo..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-4 text-xs text-slate-200 placeholder-slate-500 focus:border-amber-500 focus:outline-none"
+                placeholder="Buscar por nombre del responsable, placa del vehículo o motivo..."
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-10 pr-4 text-xs text-slate-900 placeholder-slate-400 focus:border-[#E31B23] focus:bg-white focus:outline-none"
               />
             </div>
             <div className="flex items-center gap-2">
               <select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                aria-label="Filtrar por tipo de maniobra"
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 focus:border-amber-500 focus:outline-none"
+                aria-label="Filtrar por tipo de operación"
+                className="rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700 focus:border-[#E31B23] focus:bg-white focus:outline-none"
               >
-                <option value="">Todas las Maniobras</option>
-                <option value="CARGA">Solo Cargas</option>
-                <option value="DESCARGA">Solo Descargas</option>
+                <option value="">Todos los Movimientos</option>
+                <option value="CARGA">Solo Ingresos (CARGA)</option>
+                <option value="DESCARGA">Solo Retiros (DESCARGA)</option>
               </select>
             </div>
           </div>
 
-          {/* Tabla Completa de Transacciones con Acceso Directo a Evidencias */}
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/95 shadow-xl">
+          {/* Tabla de Movimientos */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-300">
-                <thead className="border-b border-slate-800 bg-slate-950/80 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3">Fecha UTC</th>
-                    <th className="px-4 py-3">Tipo</th>
-                    <th className="px-4 py-3">Responsable</th>
-                    <th className="px-4 py-3">Placa Vehículo</th>
-                    <th className="px-4 py-3 text-right">Volumen (L)</th>
-                    <th className="px-4 py-3 text-right">Nivel Tanque (L)</th>
-                    <th className="px-4 py-3">Motivo / Destino</th>
-                    <th className="px-4 py-3 text-center">Evidencia Fotográfica</th>
+                    <th className="px-4 py-3.5">Fecha y Hora</th>
+                    <th className="px-4 py-3.5">Operación</th>
+                    <th className="px-4 py-3.5">Responsable</th>
+                    <th className="px-4 py-3.5">Placa Vehículo</th>
+                    <th className="px-4 py-3.5 text-right">Cantidad (L)</th>
+                    <th className="px-4 py-3.5 text-right">Nivel Tanque (L)</th>
+                    <th className="px-4 py-3.5">Motivo / Destino</th>
+                    <th className="px-4 py-3.5 text-center">Respaldo Fotográfico</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-slate-100">
                   {filteredTransactions.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                        No se encontraron registros de transacciones.
+                      <td
+                        colSpan={8}
+                        className="px-4 py-10 text-center text-slate-400"
+                      >
+                        No se encontraron registros de movimientos.
                       </td>
                     </tr>
                   ) : (
                     filteredTransactions.map((tx) => (
-                      <tr key={tx.id} className="hover:bg-slate-800/40 transition">
-                        <td className="px-4 py-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                      <tr key={tx.id} className="hover:bg-slate-50 transition">
+                        <td className="px-4 py-3.5 font-medium text-slate-700 whitespace-nowrap">
                           {new Date(tx.timestamp).toLocaleString("es-ES")}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
+                        <td className="px-4 py-3.5 whitespace-nowrap">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                               tx.transaction_type === "CARGA"
-                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                                : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-red-100 text-red-800"
                             }`}
                           >
                             {tx.transaction_type}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-200">{tx.operator_name}</div>
-                          <div className="text-[10px] text-slate-400">{tx.operator_type}</div>
+                        <td className="px-4 py-3.5">
+                          <div className="font-bold text-slate-900">
+                            {tx.operator_name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {tx.operator_type === "CHOFER"
+                              ? "Chofer"
+                              : "Operador Interno"}
+                          </div>
                         </td>
-                        <td className="px-4 py-3 font-mono">
+                        <td className="px-4 py-3.5 font-mono">
                           {tx.vehicle_plate ? (
-                            <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200 border border-slate-700">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800 border border-slate-200">
                               {tx.vehicle_plate}
                             </span>
                           ) : (
-                            <span className="text-slate-600">---</span>
+                            <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-100 whitespace-nowrap">
+                        <td
+                          className={`px-4 py-3.5 text-right font-mono font-bold whitespace-nowrap ${
+                            tx.transaction_type === "CARGA"
+                              ? "text-emerald-700"
+                              : "text-[#E31B23]"
+                          }`}
+                        >
+                          {tx.transaction_type === "CARGA" ? "+" : "-"}
                           {tx.volume_liters.toLocaleString("es-ES", {
                             minimumFractionDigits: 2,
                           })}{" "}
                           L
                         </td>
-                        <td className="px-4 py-3 text-right font-mono text-slate-300 whitespace-nowrap">
+                        <td className="px-4 py-3.5 text-right font-mono font-semibold text-slate-800 whitespace-nowrap">
                           {tx.tank_final_level.toLocaleString("es-ES", {
                             minimumFractionDigits: 2,
                           })}{" "}
                           L
                         </td>
-                        <td className="px-4 py-3 text-slate-300 max-w-xs truncate">
-                          {tx.purpose ?? <span className="text-slate-600">Reabastecimiento Tanque</span>}
+                        <td className="px-4 py-3.5 text-slate-700 max-w-xs truncate">
+                          {tx.purpose ?? (
+                            <span className="text-slate-400">
+                              Ingreso a tanque principal
+                            </span>
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-center whitespace-nowrap">
+                        <td className="px-4 py-3.5 text-center whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setSelectedTx(tx)}
-                            className="inline-flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition"
+                            onClick={() => {
+                              setModalImgError(false);
+                              setSelectedTx(tx);
+                            }}
+                            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#E31B23] hover:border-red-200 hover:bg-red-50 transition"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={resolveEvidenceUrl(tx.evidence_photo_url)}
-                              alt="thumb"
-                              className="h-6 w-6 rounded object-cover border border-amber-500/30"
+                              alt="Miniatura"
+                              className="h-6 w-6 rounded object-cover border border-slate-200 bg-white"
                               onError={(e) => {
-                                (e.currentTarget as HTMLElement).style.display = "none";
+                                (e.currentTarget as HTMLElement).style.display =
+                                  "none";
                               }}
                             />
-                            <span>Ver Foto S3</span>
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Ver Imagen</span>
                           </button>
                         </td>
                       </tr>
@@ -403,30 +519,37 @@ export function AdminDashboard() {
       )}
 
       {/* ========================================================================= */}
-      {/* PESTAÑA 2: GESTIÓN DE PERSONAL & ACCESO CLI                             */}
+      {/* PESTAÑA 2: GESTIÓN DE USUARIOS                                            */}
       {/* ========================================================================= */}
       {activeTab === "USERS" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Formulario para Registrar Nuevo Operador / Chofer */}
-          <div className="lg:col-span-5 space-y-6">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/95 p-6 shadow-xl">
-              <div className="flex items-center gap-2 border-b border-slate-800 pb-3 mb-5">
-                <UserPlus className="h-5 w-5 text-amber-400" />
-                <h3 className="text-base font-bold text-slate-100">
-                  Registrar Operario o Chofer
-                </h3>
+          {/* Formulario de Alta de Usuario */}
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3.5 mb-5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E31B23]/10 text-[#E31B23]">
+                  <UserPlus className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Registrar Nuevo Usuario
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Crear credenciales para Operadores, Choferes o Administradores
+                  </p>
+                </div>
               </div>
 
               {userError && (
-                <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-400" />
+                <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#E31B23]" />
                   <span>{userError}</span>
                 </div>
               )}
 
               {userSuccess && (
-                <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-400" />
+                <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
                   <span>{userSuccess}</span>
                 </div>
               )}
@@ -435,17 +558,17 @@ export function AdminDashboard() {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="create-fullname"
-                    className="text-xs font-medium text-slate-300"
+                    className="text-xs font-semibold text-slate-700"
                   >
-                    Nombre Completo
+                    Nombre y Apellido *
                   </label>
                   <input
                     id="create-fullname"
                     type="text"
                     value={newFullName}
                     onChange={(e) => setNewFullName(e.target.value)}
-                    placeholder="ej. Manuel Rojas"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                    placeholder="Ej. Manuel Rojas"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:bg-white focus:outline-none"
                     required
                   />
                 </div>
@@ -453,17 +576,17 @@ export function AdminDashboard() {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="create-username"
-                    className="text-xs font-medium text-slate-300"
+                    className="text-xs font-semibold text-slate-700"
                   >
-                    Nombre de Usuario (Login Web & CLI)
+                    Nombre de Usuario *
                   </label>
                   <input
                     id="create-username"
                     type="text"
                     value={newUsername}
                     onChange={(e) => setNewUsername(e.target.value)}
-                    placeholder="ej. mrojas"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none font-mono"
+                    placeholder="Ej. mrojas"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 font-mono focus:border-[#E31B23] focus:bg-white focus:outline-none"
                     required
                   />
                 </div>
@@ -471,9 +594,9 @@ export function AdminDashboard() {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="create-password"
-                    className="text-xs font-medium text-slate-300"
+                    className="text-xs font-semibold text-slate-700"
                   >
-                    Contraseña Inicial
+                    Contraseña de Acceso *
                   </label>
                   <input
                     id="create-password"
@@ -481,7 +604,7 @@ export function AdminDashboard() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Mínimo 8 caracteres"
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:bg-white focus:outline-none"
                     required
                   />
                 </div>
@@ -489,136 +612,140 @@ export function AdminDashboard() {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="create-role"
-                    className="text-xs font-medium text-slate-300"
+                    className="text-xs font-semibold text-slate-700"
                   >
-                    Rol Operativo Asignado
+                    Rol en el Sistema *
                   </label>
                   <select
                     id="create-role"
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value as OperatorType)}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:bg-white focus:outline-none"
                   >
-                    <option value="OPERADOR_INTERNO">OPERADOR_INTERNO (Tanques de Patio)</option>
-                    <option value="CHOFER">CHOFER (Transporte y Despacho con Placa)</option>
-                    <option value="ADMINISTRADOR">ADMINISTRADOR (Acceso Total)</option>
+                    <option value="OPERADOR_INTERNO">
+                      Operador Interno (Gestión de Tanques)
+                    </option>
+                    <option value="CHOFER">
+                      Chofer (Transporte / Despacho con Placa)
+                    </option>
+                    <option value="ADMINISTRADOR">
+                      Administrador (Control Total)
+                    </option>
                   </select>
                 </div>
 
                 <button
                   type="submit"
                   disabled={creatingUser}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-amber-500/20 hover:from-amber-400 hover:to-amber-500 disabled:opacity-50 transition"
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#E31B23] px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-[#E31B23]/20 hover:bg-[#c8102e] disabled:opacity-50 transition"
                 >
                   <UserPlus className="h-4 w-4" />
-                  {creatingUser ? "Registrando en Base de Datos..." : "Dar de Alta Usuario"}
+                  {creatingUser ? "Guardando Usuario..." : "Crear Usuario"}
                 </button>
               </form>
             </div>
-
-            {/* Tarjeta de Instrucciones del CLI */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg space-y-3">
-              <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider">
-                <Terminal className="h-4 w-4" />
-                Guía de Acceso por Terminal (CLI)
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Los operarios y choferes registrados pueden operar desde cualquier consola
-                o terminal industrial utilizando el CLI corporativo:
-              </p>
-              <div className="rounded-xl bg-slate-950 p-3 font-mono text-[11px] text-amber-300/90 space-y-1 border border-slate-800">
-                <div># Iniciar sesión con su usuario</div>
-                <div className="text-slate-100">python cli.py login -u {newUsername || "usuario"}</div>
-                <div className="mt-2 text-slate-500"># Registrar descarga con placa</div>
-                <div className="text-slate-100">python cli.py register --type DESCARGA --volume 350 --tank-level 21400 --plate ABC-123 --purpose "Cisterna"</div>
-                <div className="mt-2 text-slate-500"># Consultar balance en vivo</div>
-                <div className="text-slate-100">python cli.py balance</div>
-              </div>
-            </div>
           </div>
 
-          {/* Listado de Cuentas Existentes */}
+          {/* Tabla de Usuarios Registrados */}
           <div className="lg:col-span-7">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/95 p-6 shadow-xl space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
                 <div className="flex items-center gap-2">
-                  <Users className="h-5 w-5 text-amber-400" />
-                  <h3 className="text-base font-bold text-slate-100">
-                    Cuentas Registradas en Base de Datos
+                  <Users className="h-5 w-5 text-[#E31B23]" />
+                  <h3 className="text-base font-bold text-slate-900">
+                    Directorio de Usuarios
                   </h3>
                 </div>
-                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-mono text-slate-300 border border-slate-700">
-                  {operators.length} usuarios
+                <span className="rounded-full bg-slate-100 px-3 py-0.5 text-xs font-semibold text-slate-700">
+                  {operators.length} cuentas registradas
                 </span>
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="border-b border-slate-800 bg-slate-950/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <table className="w-full text-left text-xs text-slate-700">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-3 py-2.5">Usuario / Nombre</th>
-                      <th className="px-3 py-2.5">Rol</th>
-                      <th className="px-3 py-2.5">Estado</th>
-                      <th className="px-3 py-2.5">Fecha Alta</th>
-                      <th className="px-3 py-2.5 text-right">Acción</th>
+                      <th className="px-3 py-3">Nombre / Usuario</th>
+                      <th className="px-3 py-3">Rol</th>
+                      <th className="px-3 py-3">Estado</th>
+                      <th className="px-3 py-3">Fecha Alta</th>
+                      <th className="px-3 py-3 text-right">Acciones</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {operators.map((op) => (
-                      <tr key={op.id} className="hover:bg-slate-800/30">
-                        <td className="px-3 py-3">
-                          <div className="font-semibold text-slate-100">{op.full_name}</div>
-                          <div className="font-mono text-[11px] text-amber-400/90">
-                            @{op.username}
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${
-                              op.role === "ADMINISTRADOR"
-                                ? "bg-purple-500/15 text-purple-300 border-purple-500/30"
-                                : op.role === "CHOFER"
-                                ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
-                                : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                            }`}
-                          >
-                            {op.role}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              op.is_active
-                                ? "bg-emerald-500/15 text-emerald-400"
-                                : "bg-rose-500/15 text-rose-400"
-                            }`}
-                          >
+                  <tbody className="divide-y divide-slate-100">
+                    {operators.map((op) => {
+                      const isSelf = currentAdminId === op.id;
+                      return (
+                        <tr key={op.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-3">
+                            <div className="font-bold text-slate-900">
+                              {op.full_name}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-500">
+                              @{op.username}
+                            </div>
+                          </td>
+                          <td className="px-3 py-3">
+                            {formatRoleBadge(op.role)}
+                          </td>
+                          <td className="px-3 py-3">
                             <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                op.is_active ? "bg-emerald-400" : "bg-rose-400"
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                op.is_active
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-red-100 text-red-800"
                               }`}
-                            />
-                            {op.is_active ? "Activo" : "Desactivado"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-3 font-mono text-[11px] text-slate-400">
-                          {new Date(op.created_at).toLocaleDateString("es-ES")}
-                        </td>
-                        <td className="px-3 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(op.id)}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                              op.is_active
-                                ? "border border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-                                : "border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                            }`}
-                          >
-                            {op.is_active ? "Desactivar" : "Reactivar"}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  op.is_active ? "bg-emerald-600" : "bg-red-600"
+                                }`}
+                              />
+                              {op.is_active ? "Activo" : "Inactivo"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-[11px] text-slate-500">
+                            {new Date(op.created_at).toLocaleDateString("es-ES")}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(op)}
+                                title="Editar usuario o cambiar contraseña"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Editar
+                              </button>
+                              {!isSelf && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleStatus(op.id)}
+                                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                                      op.is_active
+                                        ? "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                        : "border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                                    }`}
+                                  >
+                                    {op.is_active ? "Desactivar" : "Activar"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteOperator(op)}
+                                    title="Eliminar usuario"
+                                    className="rounded-lg border border-red-200 bg-red-50 p-1 text-red-600 hover:bg-red-100 transition"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -628,84 +755,185 @@ export function AdminDashboard() {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL DE VISUALIZACIÓN DE EVIDENCIA EN ALTA RESOLUCIÓN                     */}
+      {/* MODAL DE EDICIÓN DE USUARIO                                               */}
       {/* ========================================================================= */}
-      {selectedTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-in fade-in">
-          <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <ImageIcon className="h-5 w-5 text-amber-400" />
-                <h3 className="text-base font-bold text-slate-100">
-                  Evidencia Fotográfica S3 • Maniobra {selectedTx.transaction_type}
-                </h3>
-              </div>
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Editar Usuario @{editingUser.username}
+              </h3>
               <button
                 type="button"
-                onClick={() => setSelectedTx(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                onClick={() => setEditingUser(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Imagen en Contenedor con resolución de URL */}
-            <div className="relative flex min-h-[280px] items-center justify-center overflow-hidden rounded-xl border border-slate-800 bg-slate-950 p-2">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={resolveEvidenceUrl(selectedTx.evidence_photo_url)}
-                alt={`Evidencia maniobra ${selectedTx.id}`}
-                className="max-h-[440px] w-auto max-w-full object-contain rounded-lg shadow-lg"
-              />
+            <form onSubmit={handleSaveEdit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">
+                  Nombre y Apellido
+                </label>
+                <input
+                  type="text"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:bg-white focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">
+                  Rol Asignado
+                </label>
+                <select
+                  value={editRole}
+                  onChange={(e) => setEditRole(e.target.value as OperatorType)}
+                  disabled={currentAdminId === editingUser.id}
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:bg-white focus:outline-none disabled:opacity-50"
+                >
+                  <option value="OPERADOR_INTERNO">Operador Interno</option>
+                  <option value="CHOFER">Chofer</option>
+                  <option value="ADMINISTRADOR">Administrador</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">
+                  Nueva Contraseña (dejar en blanco para conservar la actual)
+                </label>
+                <input
+                  type="password"
+                  value={editPassword}
+                  onChange={(e) => setEditPassword(e.target.value)}
+                  placeholder="Mínimo 8 caracteres si desea cambiarla"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-xl bg-[#E31B23] px-4 py-2 text-xs font-bold text-white hover:bg-[#c8102e] disabled:opacity-50"
+                >
+                  {savingEdit ? "Guardando..." : "Guardar Cambios"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL DE VISUALIZACIÓN DE IMAGEN DE RESPALDO                              */}
+      {/* ========================================================================= */}
+      {selectedTx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="h-5 w-5 text-[#E31B23]" />
+                <h3 className="text-base font-bold text-slate-900">
+                  Evidencia Fotográfica • Operación de {selectedTx.transaction_type}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTx(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
 
-            {/* Metadatos de Auditoría y Verificación Criptográfica */}
-            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-              <div className="rounded-lg bg-slate-950 p-2.5 border border-slate-800">
-                <span className="text-[10px] text-slate-500 uppercase">Volumen</span>
-                <div className="font-mono font-bold text-amber-400">
-                  {selectedTx.volume_liters.toLocaleString("es-ES")} L
+            <div className="relative flex min-h-[280px] items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-3">
+              {!modalImgError ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={resolveEvidenceUrl(selectedTx.evidence_photo_url)}
+                  alt={`Evidencia ${selectedTx.id}`}
+                  onError={() => setModalImgError(true)}
+                  className="max-h-[440px] w-auto max-w-full object-contain rounded-lg shadow-sm"
+                />
+              ) : (
+                <div className="text-center p-6 space-y-2">
+                  <ImageIcon className="mx-auto h-10 w-10 text-slate-300" />
+                  <p className="text-xs font-semibold text-slate-600">
+                    No se pudo cargar el archivo de imagen para este registro.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+              <div className="rounded-xl bg-slate-50 p-3 border border-slate-200">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">
+                  Cantidad
+                </span>
+                <div className="font-mono font-bold text-slate-900 mt-0.5">
+                  {selectedTx.volume_liters.toLocaleString("es-ES", {
+                    minimumFractionDigits: 2,
+                  })}{" "}
+                  L
                 </div>
               </div>
-              <div className="rounded-lg bg-slate-950 p-2.5 border border-slate-800">
-                <span className="text-[10px] text-slate-500 uppercase">Nivel Final</span>
-                <div className="font-mono font-bold text-sky-400">
-                  {selectedTx.tank_final_level.toLocaleString("es-ES")} L
+              <div className="rounded-xl bg-slate-50 p-3 border border-slate-200">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">
+                  Nivel Tanque
+                </span>
+                <div className="font-mono font-bold text-slate-900 mt-0.5">
+                  {selectedTx.tank_final_level.toLocaleString("es-ES", {
+                    minimumFractionDigits: 2,
+                  })}{" "}
+                  L
                 </div>
               </div>
-              <div className="rounded-lg bg-slate-950 p-2.5 border border-slate-800">
-                <span className="text-[10px] text-slate-500 uppercase">Responsable</span>
-                <div className="font-semibold text-slate-200 truncate">
+              <div className="rounded-xl bg-slate-50 p-3 border border-slate-200">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">
+                  Responsable
+                </span>
+                <div className="font-bold text-slate-900 truncate mt-0.5">
                   {selectedTx.operator_name}
                 </div>
               </div>
-            </div>
-
-            {/* Hash Criptográfico SHA-256 */}
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-emerald-400 text-[11px] font-semibold">
-                <Shield className="h-3.5 w-3.5" />
-                Integridad Criptográfica Verificada (SHA-256)
-              </div>
-              <div className="font-mono text-[10px] text-emerald-200 break-all select-all">
-                {selectedTx.evidence_sha256}
+              <div className="rounded-xl bg-slate-50 p-3 border border-slate-200">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">
+                  Placa / Fecha
+                </span>
+                <div className="font-semibold text-slate-800 truncate mt-0.5">
+                  {selectedTx.vehicle_plate ??
+                    new Date(selectedTx.timestamp).toLocaleDateString("es-ES")}
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between border-t border-slate-800 pt-3">
+            <div className="flex items-center justify-between border-t border-slate-100 pt-3">
               <a
                 href={resolveEvidenceUrl(selectedTx.evidence_photo_url)}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 underline font-medium"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E31B23] hover:underline"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                Abrir imagen directa WebP
+                Ver imagen en tamaño original
               </a>
               <button
                 type="button"
                 onClick={() => setSelectedTx(null)}
-                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
               >
                 Cerrar Visor
               </button>
@@ -716,4 +944,3 @@ export function AdminDashboard() {
     </div>
   );
 }
-

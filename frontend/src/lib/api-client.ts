@@ -1,12 +1,10 @@
 /**
- * Cliente HTTP Zero-Trust con propagación de Trace ID, Idempotency-Key y Silent Refresh.
+ * Cliente HTTP Corporativo con propagación de Trace ID, Idempotency-Key y Silent Refresh.
  *
- * Cumple la Fase 4:
- * - Prohibido almacenar JWT en `localStorage` o `sessionStorage`.
- * - Todas las llamadas usan `credentials: "include"` para enviar las cookies
- *   `HttpOnly`, `Secure`, `SameSite=Strict` firmadas con RS256.
+ * - Sin almacenamiento de tokens en `localStorage` o `sessionStorage`.
+ * - Todas las llamadas usan `credentials: "include"` para enviar las cookies `HttpOnly`.
  * - Ante un HTTP 401 por expiración del Access Token, invoca automáticamente
- *   `POST /api/v1/auth/refresh` (Silent Refresh) y reintenta la operación de forma transparente.
+ *   `POST /api/v1/auth/refresh` y reintenta la operación de forma transparente.
  */
 
 import { generateUuidV7 } from "@/lib/uuid7";
@@ -17,12 +15,20 @@ import type {
   OperatorCreateRequestDTO,
   OperatorProfileDTO,
   OperatorType,
+  OperatorUpdateRequestDTO,
   TransactionType,
   VolumetricBalanceDTO,
 } from "@/types/fuel";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+function getApiBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL;
+  }
+  if (typeof window !== "undefined") {
+    return `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;
+  }
+  return "http://localhost:8000/api/v1";
+}
 
 export class ApiClientError extends Error {
   public readonly statusCode: number;
@@ -56,7 +62,7 @@ export async function triggerSilentRefresh(): Promise<boolean> {
   silentRefreshPromise = (async () => {
     try {
       const traceId = generateUuidV7();
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      const response = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -93,7 +99,7 @@ async function fetchWithZeroTrust(
     headers.set("Accept", "application/json");
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const response = await fetch(`${getApiBaseUrl()}${endpoint}`, {
     ...options,
     credentials: "include",
     headers,
@@ -141,13 +147,14 @@ export interface SubmitTransactionMultipartInput {
   vehicle_plate: string | null;
   volume_liters: number;
   purpose: string | null;
-  tank_final_level: number;
+  tank_final_level?: number | null;
   client_timestamp: string;
   evidence_webp_blob: Blob;
 }
 
 /**
  * Envía una transacción `multipart/form-data` con `X-Idempotency-Key` y `X-Trace-ID`.
+ * El nivel final del tanque es calculado automáticamente en el servidor (suma o resta).
  */
 export async function submitFuelTransactionMultipart(
   input: SubmitTransactionMultipartInput
@@ -161,7 +168,7 @@ export async function submitFuelTransactionMultipart(
     vehicle_plate: input.vehicle_plate,
     volume_liters: input.volume_liters,
     purpose: input.purpose,
-    tank_final_level: input.tank_final_level,
+    tank_final_level: null,
     idempotency_key: input.idempotency_key,
     client_timestamp: input.client_timestamp,
   };
@@ -223,7 +230,7 @@ export async function fetchCursorPaginatedTransactions(
 }
 
 /**
- * Obtiene el balance volumétrico calculado vía SQL `SUM(CASE...)` (`GET /api/v1/analytics/balance`).
+ * Obtiene el balance volumétrico en tiempo real (`GET /api/v1/analytics/balance`).
  */
 export async function fetchRealtimeVolumetricBalance(): Promise<VolumetricBalanceDTO> {
   const response = await fetchWithZeroTrust("/analytics/balance", {
@@ -294,6 +301,33 @@ export async function createAdminOperator(
 }
 
 /**
+ * [ADMIN] Actualiza nombre, rol o contraseña de un usuario.
+ */
+export async function updateAdminOperator(
+  operatorId: string,
+  payload: OperatorUpdateRequestDTO
+): Promise<OperatorAccountListItemDTO> {
+  const response = await fetchWithZeroTrust(`/admin/operators/${operatorId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<OperatorAccountListItemDTO>(response);
+}
+
+/**
+ * [ADMIN] Elimina la cuenta de un usuario.
+ */
+export async function deleteAdminOperator(operatorId: string): Promise<void> {
+  const response = await fetchWithZeroTrust(`/admin/operators/${operatorId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    await parseJsonOrThrow(response);
+  }
+}
+
+/**
  * [ADMIN] Activa o desactiva la cuenta de un operador / chofer.
  */
 export async function toggleAdminOperatorStatus(
@@ -320,15 +354,20 @@ export async function fetchAdminAllTransactions(
 }
 
 /**
- * Resuelve la URL de la evidencia fotográfica garantizando visualización sin bloqueos de red o S3 privado.
+ * Resuelve la URL de la evidencia fotográfica hacia el endpoint del backend (`/api/v1/evidence/...`)
+ * garantizando visualización confiable tanto en local como en Docker.
  */
 export function resolveEvidenceUrl(url: string | null | undefined): string {
   if (!url) return "";
-  const apiBase =
-    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
+  const apiBase = getApiBaseUrl();
 
   if (url.includes("/gasoil-evidence-bucket/")) {
     const objectKey = url.split("/gasoil-evidence-bucket/")[1];
+    return `${apiBase}/evidence/${objectKey}`;
+  }
+
+  if (url.includes("/evidence/")) {
+    const objectKey = url.split("/evidence/")[1];
     return `${apiBase}/evidence/${objectKey}`;
   }
 

@@ -22,6 +22,12 @@ export interface OperatorCreateRequestDTO {
   role: OperatorType;
 }
 
+export interface OperatorUpdateRequestDTO {
+  full_name?: string;
+  role?: OperatorType;
+  password?: string;
+}
+
 export type SyncQueueItemStatus =
   | "PENDING"
   | "SYNCING"
@@ -84,7 +90,7 @@ export interface OfflineSyncQueueRecord {
   vehicle_plate: string | null;
   volume_liters: number;
   purpose: string | null;
-  tank_final_level: number;
+  tank_final_level: number | null;
   /** Archivo binario ya comprimido en Edge (< 500KB) en formato image/webp. */
   evidence_webp_blob: Blob;
   evidence_size_bytes: number;

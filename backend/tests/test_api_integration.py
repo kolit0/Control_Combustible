@@ -1,4 +1,4 @@
-"""Pruebas de Integración End-to-End del Backend (Auth RS256, Idempotencia, Cursor Pagination y Balance SQL)."""
+"""Pruebas de Integración End-to-End del Backend (Auth RS256, Idempotencia, Cálculo Automático, Cursor Pagination y Balance SQL)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
-from app.core.security import hash_password
+from app.core.security import create_asymmetric_jwt, hash_password
 from app.core.uuid7 import uuid7
 from app.domain.enums import OperatorType
 from app.domain.models import Base, OperatorAccount
@@ -29,7 +29,7 @@ from app.main import app
 
 def _make_sample_png_bytes() -> bytes:
     buf = io.BytesIO()
-    img = Image.new("RGB", (64, 64), color=(245, 158, 11))
+    img = Image.new("RGB", (64, 64), color=(227, 27, 35))
     img.save(buf, format="PNG")
     return buf.getvalue()
 
@@ -75,6 +75,14 @@ async def test_client() -> AsyncGenerator[AsyncClient, None]:
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        # Inyectar cookie de sesión autenticada por defecto para las pruebas operativas
+        default_token = create_asymmetric_jwt(
+            subject=settings.DEFAULT_OPERATOR_USERNAME,
+            full_name=settings.DEFAULT_OPERATOR_FULL_NAME,
+            role=OperatorType.OPERADOR_INTERNO.value,
+            token_type="access",
+        )
+        client.cookies.set("gasoil_access_token", default_token)
         yield client
 
     app.dependency_overrides.clear()
@@ -82,10 +90,33 @@ async def test_client() -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest.mark.asyncio
+async def test_unauthenticated_requests_are_blocked(
+    test_client: AsyncClient,
+) -> None:
+    """Verifica que no se pueda acceder a transacciones ni balance sin iniciar sesión primero."""
+    test_client.cookies.clear()
+
+    res_list = await test_client.get("/api/v1/transactions")
+    assert res_list.status_code == 401
+
+    res_bal = await test_client.get("/api/v1/analytics/balance")
+    assert res_bal.status_code == 401
+
+    res_post = await test_client.post(
+        "/api/v1/transactions",
+        headers={"X-Idempotency-Key": str(uuid7())},
+        data={"payload": json.dumps({"transaction_type": "CARGA"})},
+        files={"evidence_photo": ("ev.png", _make_sample_png_bytes(), "image/png")},
+    )
+    assert res_post.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_auth_login_silent_refresh_and_jti_revocation(
     test_client: AsyncClient,
 ) -> None:
     """Verifica Login RS256 en cookies HttpOnly, Silent Refresh y bloqueo de Replay del Refresh Token."""
+    test_client.cookies.clear()
     login_resp = await test_client.post(
         "/api/v1/auth/login",
         json={
@@ -117,14 +148,14 @@ async def test_auth_login_silent_refresh_and_jti_revocation(
 
 
 @pytest.mark.asyncio
-async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balance(
+async def test_transaction_creation_auto_tank_calc_evidence_and_sql_balance(
     test_client: AsyncClient,
 ) -> None:
-    """Verifica ciclo completo: POST multipart, Idempotencia 24h, Paginación por Cursor y Balance SQL."""
+    """Verifica cálculo automático de suma/resta en tanque, descarga de imagen de evidencia y balance."""
     png_bytes = _make_sample_png_bytes()
     idem_key_1 = str(uuid7())
 
-    # 1. Crear transacción de CARGA (5,000.00 L)
+    # 1. Crear transacción de CARGA (5,000.00 L) sin enviar tank_final_level -> Suma automática (5000.00 L)
     payload_carga = {
         "transaction_type": "CARGA",
         "operator_type": "OPERADOR_INTERNO",
@@ -132,7 +163,7 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
         "vehicle_plate": None,
         "volume_liters": "5000.00",
         "purpose": None,
-        "tank_final_level": "5000.00",
+        "tank_final_level": None,
     }
     resp_1 = await test_client.post(
         "/api/v1/transactions",
@@ -143,8 +174,17 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
     assert resp_1.status_code == 201
     assert resp_1.headers["X-Idempotency-Replayed"] == "false"
     body_1 = resp_1.json()
+    assert body_1["tank_final_level"] == 5000.0
     assert body_1["evidence_photo_url"].endswith(".webp")
     assert len(body_1["evidence_sha256"]) == 64
+
+    # Verificar que la imagen de evidencia se puede visualizar correctamente desde /api/v1/evidence/...
+    object_key = body_1["evidence_photo_url"].split("/gasoil-evidence-bucket/")[1]
+    ev_resp = await test_client.get(f"/api/v1/evidence/{object_key}")
+    assert ev_resp.status_code == 200
+    assert ev_resp.headers["content-type"] == "image/webp"
+    assert ev_resp.headers["cross-origin-resource-policy"] == "cross-origin"
+    assert len(ev_resp.content) > 20
 
     # 2. Reenviar la misma petición con el mismo X-Idempotency-Key -> Idempotency Replay desde Redis
     resp_replay = await test_client.post(
@@ -157,7 +197,7 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
     assert resp_replay.headers["X-Idempotency-Replayed"] == "true"
     assert resp_replay.json()["id"] == body_1["id"]
 
-    # 3. Crear dos transacciones de DESCARGA por CHOFER (450.50 L y 549.50 L)
+    # 3. Crear dos transacciones de DESCARGA por CHOFER (450.50 L y 549.50 L) sin tank_final_level -> Resta automática
     idem_key_2 = str(uuid7())
     payload_descarga_1 = {
         "transaction_type": "DESCARGA",
@@ -166,7 +206,7 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
         "vehicle_plate": "a89-bc1g",
         "volume_liters": "450.50",
         "purpose": "Ruta Logística Centro #14",
-        "tank_final_level": "4549.50",
+        "tank_final_level": None,
     }
     resp_2 = await test_client.post(
         "/api/v1/transactions",
@@ -175,6 +215,7 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
         files={"evidence_photo": ("evidencia2.png", png_bytes, "image/png")},
     )
     assert resp_2.status_code == 201
+    assert resp_2.json()["tank_final_level"] == 4549.5
 
     idem_key_3 = str(uuid7())
     payload_descarga_2 = {
@@ -184,7 +225,7 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
         "vehicle_plate": "X10-ZZ9",
         "volume_liters": "549.50",
         "purpose": "Planta Eléctrica Respaldo Sur",
-        "tank_final_level": "3995.00",
+        "tank_final_level": None,
     }
     resp_3 = await test_client.post(
         "/api/v1/transactions",
@@ -193,6 +234,7 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
         files={"evidence_photo": ("evidencia3.png", png_bytes, "image/png")},
     )
     assert resp_3.status_code == 201
+    assert resp_3.json()["tank_final_level"] == 4000.0
 
     # 4. Probar Paginación basada en Cursor (limit=2)
     page_1_resp = await test_client.get("/api/v1/transactions?limit=2")
@@ -218,8 +260,8 @@ async def test_transaction_creation_idempotency_cursor_pagination_and_sql_balanc
     assert balance["total_loaded_liters"] == 5000.0
     assert balance["total_discharged_liters"] == 1000.0
     assert balance["theoretical_balance_liters"] == 4000.0
-    assert balance["last_reported_tank_level_liters"] == 3995.0
-    assert balance["discrepancy_liters"] == -5.0
+    assert balance["last_reported_tank_level_liters"] == 4000.0
+    assert balance["discrepancy_liters"] == 0.0
     assert balance["total_transactions_count"] == 3
     assert balance["load_transactions_count"] == 1
     assert balance["discharge_transactions_count"] == 2
@@ -239,7 +281,6 @@ async def test_in_flight_idempotency_lock_returns_409_conflict(
         "operator_type": "OPERADOR_INTERNO",
         "operator_name": "Carlos Mendoza",
         "volume_liters": "100.00",
-        "tank_final_level": "100.00",
     }
     resp = await test_client.post(
         "/api/v1/transactions",
@@ -261,7 +302,6 @@ async def test_rejects_disguised_non_image_file_and_rate_limiting(
         "operator_type": "OPERADOR_INTERNO",
         "operator_name": "Carlos Mendoza",
         "volume_liters": "100.00",
-        "tank_final_level": "100.00",
     }
     resp = await test_client.post(
         "/api/v1/transactions",
@@ -304,7 +344,6 @@ async def test_filters_and_invalid_cursor_handling(
             "vehicle_plate": "TRK-778",
             "volume_liters": "180.25",
             "purpose": "Recarga Retroexcavadora Sector B",
-            "tank_final_level": "9819.75",
         },
         files={"evidence_photo": ("camion.png", png_bytes, "image/png")},
     )
@@ -343,4 +382,3 @@ async def test_payload_size_guard_rejects_over_5mb(
     )
     assert resp_413.status_code == 413
     assert resp_413.json()["code"] == "PAYLOAD_TOO_LARGE"
-

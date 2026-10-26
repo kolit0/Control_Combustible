@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, status
+from typing import Annotated
 
-from app.api.deps import TransactionServiceDep
+from fastapi import APIRouter, Depends, status
+
+from app.api.deps import TransactionServiceDep, get_current_operator
+from app.schemas.auth import OperatorProfileDTO
 from app.schemas.transaction import VolumetricBalanceResponseDTO
 
 router = APIRouter(prefix="/analytics", tags=["Analítica e Inventario Volumétrico"])
@@ -18,6 +21,7 @@ router = APIRouter(prefix="/analytics", tags=["Analítica e Inventario Volumétr
 )
 async def get_volumetric_balance(
     service: TransactionServiceDep,
+    _: Annotated[OperatorProfileDTO, Depends(get_current_operator)],
 ) -> VolumetricBalanceResponseDTO:
     """Retorna el balance volumétrico teórico vs físico en tiempo real desde PostgreSQL."""
     return await service.get_realtime_balance()

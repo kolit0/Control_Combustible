@@ -9,14 +9,13 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        industrial: {
-          950: "#090d16",
-          900: "#0f172a",
-          800: "#1e293b",
-          700: "#334155",
-          amber: "#f59e0b",
-          emerald: "#10b981",
-          rose: "#f43f5e",
+        vencatalyst: {
+          red: "#E31B23",
+          darkRed: "#B81219",
+          lightRed: "#FEF2F2",
+          navy: "#0F172A",
+          slate: "#334155",
+          bg: "#F4F6F9",
         },
       },
     },

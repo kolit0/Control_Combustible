@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,6 +74,29 @@ class OperatorCreateRequestDTO(BaseModel):
     role: OperatorType = Field(
         default=OperatorType.OPERADOR_INTERNO,
         description="Rol del usuario: 'OPERADOR_INTERNO', 'CHOFER' o 'ADMINISTRADOR'.",
+    )
+
+
+class OperatorUpdateRequestDTO(BaseModel):
+    """DTO para actualizar datos, rol o contraseña de un usuario desde el panel Admin."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: Optional[str] = Field(
+        default=None,
+        min_length=3,
+        max_length=100,
+        description="Nombre completo actualizado del usuario.",
+    )
+    role: Optional[OperatorType] = Field(
+        default=None,
+        description="Nuevo rol asignado al usuario.",
+    )
+    password: Optional[str] = Field(
+        default=None,
+        min_length=8,
+        max_length=128,
+        description="Nueva contraseña si se desea restablecer.",
     )
 
 

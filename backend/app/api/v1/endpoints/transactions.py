@@ -22,11 +22,15 @@ from fastapi import (
 )
 from pydantic import ValidationError
 
-from app.api.deps import TransactionServiceDep, get_optional_operator_id
+from app.api.deps import TransactionServiceDep, get_current_operator
 from app.core.logging import get_trace_id
 from app.domain.enums import OperatorType, TransactionType
 from app.infrastructure.storage import storage_service
-from app.middlewares.media_validator import validate_and_read_evidence_image
+from app.middlewares.media_validator import (
+    detect_magic_mime_type,
+    validate_and_read_evidence_image,
+)
+from app.schemas.auth import OperatorProfileDTO
 from app.schemas.transaction import (
     CursorPaginatedTransactionsDTO,
     FuelTransactionCreateDTO,
@@ -43,12 +47,13 @@ router = APIRouter(prefix="/transactions", tags=["Transacciones de Gasoil"])
     summary="Registra una transacción de CARGA o DESCARGA con evidencia fotográfica (Multipart Form-Data)",
     description=(
         "Recibe `multipart/form-data` con un JSON estructurado (`payload`) o campos individuales "
-        "junto al archivo binario de evidencia (`evidence_photo`). Exige cabecera `X-Idempotency-Key` (UUID)."
+        "junto al archivo binario de evidencia (`evidence_photo`). Exige autenticación previa y cabecera `X-Idempotency-Key` (UUID)."
     ),
 )
 async def create_fuel_transaction(
     response: Response,
     service: TransactionServiceDep,
+    current_operator: Annotated[OperatorProfileDTO, Depends(get_current_operator)],
     x_idempotency_key: Annotated[
         UUID,
         Header(
@@ -79,7 +84,6 @@ async def create_fuel_transaction(
     purpose: Annotated[Optional[str], Form()] = None,
     tank_final_level: Annotated[Optional[Decimal], Form()] = None,
     client_timestamp: Annotated[Optional[datetime], Form()] = None,
-    operator_account_id: Annotated[Optional[UUID], Depends(get_optional_operator_id)] = None,
 ) -> FuelTransactionResponseDTO:
     """Procesa, valida con Pydantic v2, convierte a WebP en S3 y persiste en PostgreSQL."""
     # 1. Validar MIME type estricto, firma binaria (Magic Bytes) y tamaño <= 5MB
@@ -135,7 +139,7 @@ async def create_fuel_transaction(
     tx_dto, is_duplicate = await service.register_transaction(
         dto=dto,
         validated_image_bytes=validated_image_bytes,
-        created_by_account_id=operator_account_id,
+        created_by_account_id=current_operator.id,
     )
 
     if is_duplicate:
@@ -152,6 +156,7 @@ async def create_fuel_transaction(
 )
 async def list_fuel_transactions(
     service: TransactionServiceDep,
+    _: Annotated[OperatorProfileDTO, Depends(get_current_operator)],
     cursor: Annotated[
         Optional[str],
         Query(description="Cursor opaco en Base64 devuelto en `next_cursor` de la página previa."),
@@ -214,11 +219,15 @@ async def get_evidence_image(file_path: str) -> Response:
             },
         )
 
+    detected_mime = detect_magic_mime_type(image_bytes) or "image/webp"
+
     return Response(
         content=image_bytes,
-        media_type="image/webp",
+        media_type=detected_mime,
         headers={
             "Cache-Control": "public, max-age=86400, immutable",
+            "Cross-Origin-Resource-Policy": "cross-origin",
+            "Access-Control-Allow-Origin": "*",
             "Content-Disposition": f'inline; filename="{clean_path.split("/")[-1]}"',
         },
     )

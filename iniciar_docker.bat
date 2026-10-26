@@ -1,5 +1,5 @@
 @echo off
-title Gasoil Telemetry - Iniciar Sistema Completo con Docker
+title Gasoil Telemetry - Vencatalyst (Iniciar Sistema Completo con Docker)
 cd /d "%~dp0"
 
 echo ============================================================
@@ -24,9 +24,9 @@ echo ============================================================
 docker stop vencatalyst-redis vencatalyst-postgres vencatalyst-servicio-api >nul 2>&1
 
 echo ============================================================
-echo 3. Levantando Contenedores Gasoil (DB, Redis, MinIO, Backend, Frontend)...
+echo 3. Construyendo y Levantando Contenedores Gasoil Vencatalyst...
 echo ============================================================
-docker compose up -d
+docker compose up -d --build
 
 echo.
 echo ============================================================
@@ -35,9 +35,9 @@ docker compose ps
 echo ============================================================
 echo.
 echo Todo funcionando correctamente! Accede desde tu navegador:
-echo   - Frontend PWA:        http://localhost:3000
-echo   - Backend Swagger API: http://localhost:8000/docs
-echo   - MinIO Console (S3):  http://localhost:9001
+echo   - Plataforma Vencatalyst: http://localhost:3000
+echo   - Backend Swagger API:    http://localhost:8000/docs
+echo   - MinIO Console (S3):     http://localhost:9001
 echo ============================================================
 echo.
 echo Presiona cualquier tecla para finalizar este script (los contenedores continuaran corriendo en Docker)...

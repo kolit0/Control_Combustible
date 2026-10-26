@@ -2,14 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Control Volumétrico y Telemetría de Gasoil | PWA Offline-First",
+  title: "Vencatalyst | Sistema Corporativo de Control de Combustible",
   description:
-    "Sistema industrial de telemetría manual, control de inventario de combustible (Gasoil), captura de evidencia WebP en S3 y sincronización Offline-First con IndexedDB.",
+    "Plataforma empresarial Vencatalyst para el control de inventario de gasoil, registro de cargas y despachos, y auditoría de evidencias.",
   manifest: "/manifest.json",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f59e0b",
+  themeColor: "#E31B23",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -21,11 +21,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className="dark">
-      <body className="min-h-screen bg-[#090d16] text-slate-100 antialiased">
+    <html lang="es">
+      <body className="min-h-screen bg-[#f4f6f9] text-slate-800 antialiased">
         {children}
       </body>
     </html>
   );
 }
-

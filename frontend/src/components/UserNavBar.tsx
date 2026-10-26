@@ -1,23 +1,17 @@
 "use client";
 
 /**
- * Barra Superior de Navegación y Sesión del Operador Autenticado.
- *
- * Muestra la identidad del operador validado con JWT RS256,
- * botón para Silent Refresh manual y botón para Cerrar Sesión (destruir cookies HttpOnly).
+ * Barra Superior Corporativa Vencatalyst.
  */
 
-import React, { useState } from "react";
+import React from "react";
 import {
-  Gauge,
-  Layers,
+  Building2,
+  Fuel,
   LogOut,
-  RefreshCw,
-  ShieldCheck,
   UserCheck,
-  Users,
 } from "lucide-react";
-import { logoutOperatorSession, triggerSilentRefresh, fetchAuthenticatedOperator } from "@/lib/api-client";
+import { logoutOperatorSession } from "@/lib/api-client";
 import type { OperatorProfileDTO } from "@/types/fuel";
 
 interface UserNavBarProps {
@@ -31,34 +25,17 @@ interface UserNavBarProps {
 export function UserNavBar({
   operator,
   onLogout,
-  onProfileUpdated,
   currentView = "PATIO",
   onViewChange,
 }: UserNavBarProps) {
-  const [refreshing, setRefreshing] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
   const isAdmin = operator.role === "ADMINISTRADOR";
 
-  const handleSilentRefresh = async () => {
-    setRefreshing(true);
-    setFeedback(null);
-    try {
-      const ok = await triggerSilentRefresh();
-      if (ok) {
-        const updated = await fetchAuthenticatedOperator();
-        if (updated && onProfileUpdated) {
-          onProfileUpdated(updated);
-        }
-        setFeedback("Sesión RS256 rotada exitosamente.");
-        setTimeout(() => setFeedback(null), 3000);
-      } else {
-        setFeedback("No se pudo rotar el token. Inicie sesión de nuevo.");
-      }
-    } finally {
-      setRefreshing(false);
-    }
-  };
+  const roleLabel =
+    operator.role === "ADMINISTRADOR"
+      ? "Administrador"
+      : operator.role === "CHOFER"
+        ? "Chofer"
+        : "Operador Interno";
 
   const handleLogout = async () => {
     try {
@@ -71,109 +48,86 @@ export function UserNavBar({
   };
 
   return (
-    <header className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-xl backdrop-blur-md">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        {/* Identidad del Sistema */}
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 text-slate-950 shadow-lg shadow-amber-500/20">
-            <Gauge className="h-6 w-6" />
-          </div>
+    <header className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="h-1.5 w-full bg-[#E31B23]" />
+      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        {/* Identidad Corporativa Vencatalyst */}
+        <div className="flex items-center gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo-vencatalyst.png"
+            alt="Vencatalyst"
+            className="h-10 w-auto object-contain"
+          />
+          <div className="h-8 w-px bg-slate-200 hidden sm:block" />
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-100 sm:text-xl">
-                Sistema de Control de Gasoil
-              </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-mono text-emerald-400 border border-emerald-500/25">
-                <ShieldCheck className="h-3 w-3" />
-                RS256 Autenticado
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              Telemetría de Patio • Evidencia S3 WebP • Offline-First IndexedDB
+            <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+              Control de Combustible (Gasoil)
+            </h1>
+            <p className="text-xs text-slate-500">
+              Plataforma de Gestión de Inventario y Despacho
             </p>
           </div>
         </div>
 
-        {/* Datos del Operador y Acciones */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Conmutador de Vistas para Administradores */}
+        {/* Controles de Usuario y Cambio de Vista */}
+        <div className="flex flex-wrap items-center gap-3">
           {isAdmin && onViewChange && (
-            <div className="flex items-center rounded-xl bg-slate-950 p-1 border border-slate-800">
-              <button
-                type="button"
-                onClick={() => onViewChange("PATIO")}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  currentView === "PATIO"
-                    ? "bg-amber-500 text-slate-950 shadow"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                Patio
-              </button>
+            <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200">
               <button
                 type="button"
                 onClick={() => onViewChange("ADMIN")}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   currentView === "ADMIN"
-                    ? "bg-amber-500 text-slate-950 shadow"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-[#E31B23] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <Users className="h-3.5 w-3.5" />
-                Panel Admin
+                <Building2 className="h-3.5 w-3.5" />
+                Administración
+              </button>
+              <button
+                type="button"
+                onClick={() => onViewChange("PATIO")}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  currentView === "PATIO"
+                    ? "bg-[#E31B23] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Fuel className="h-3.5 w-3.5" />
+                Operación de Tanques
               </button>
             </div>
           )}
 
-          {/* Badge del Operador */}
-          <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+          {/* Credencial del Usuario Activo */}
+          <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-1.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E31B23]/10 text-[#E31B23]">
               <UserCheck className="h-4 w-4" />
             </div>
             <div className="text-left">
-              <div className="text-xs font-semibold text-slate-200">
+              <div className="text-xs font-bold text-slate-800">
                 {operator.full_name}
               </div>
-              <div className="text-[10px] font-mono text-slate-400">
+              <div className="text-[11px] text-slate-500">
                 @{operator.username} •{" "}
-                <span className="text-amber-400">{operator.role}</span>
+                <span className="font-semibold text-[#E31B23]">{roleLabel}</span>
               </div>
             </div>
           </div>
-
-          {/* Botón Silent Refresh */}
-          <button
-            type="button"
-            onClick={handleSilentRefresh}
-            disabled={refreshing}
-            title="Rotar silent refresh token RS256"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 hover:text-white transition-all disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-            />
-            <span className="hidden md:inline">Rotar Token</span>
-          </button>
 
           {/* Botón Cerrar Sesión */}
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-[#E31B23] hover:bg-red-50 hover:text-[#E31B23] transition-all"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Cerrar Sesión</span>
           </button>
         </div>
       </div>
-
-      {feedback && (
-        <div className="mt-2 text-right text-[11px] font-mono text-emerald-400 animate-in fade-in">
-          {feedback}
-        </div>
-      )}
     </header>
   );
 }
-

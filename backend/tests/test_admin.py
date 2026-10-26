@@ -76,7 +76,7 @@ async def admin_test_client() -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest.mark.asyncio
-async def test_admin_rbac_and_operator_management(admin_test_client: AsyncClient):
+async def test_admin_rbac_and_operator_crud_management(admin_test_client: AsyncClient):
     client = admin_test_client
 
     # 1. Sin autenticación -> 401
@@ -119,10 +119,22 @@ async def test_admin_rbac_and_operator_management(admin_test_client: AsyncClient
     created_chofer = res_create.json()
     assert created_chofer["username"] == "chofer_gonzalez"
     assert created_chofer["role"] == "CHOFER"
-
-    # 5. Desactivar / Activar cuenta
     chofer_id = created_chofer["id"]
+
+    # 5. Actualizar datos y rol del usuario -> 200 OK
+    res_update = await client.put(
+        f"/api/v1/admin/operators/{chofer_id}",
+        json={"full_name": "Luis Alberto González", "role": "OPERADOR_INTERNO"},
+    )
+    assert res_update.status_code == 200
+    assert res_update.json()["full_name"] == "Luis Alberto González"
+    assert res_update.json()["role"] == "OPERADOR_INTERNO"
+
+    # 6. Desactivar / Activar cuenta -> 200 OK
     res_toggle = await client.patch(f"/api/v1/admin/operators/{chofer_id}/toggle-active")
     assert res_toggle.status_code == 200
     assert res_toggle.json()["is_active"] is False
 
+    # 7. Eliminar cuenta -> 204 No Content
+    res_delete = await client.delete(f"/api/v1/admin/operators/{chofer_id}")
+    assert res_delete.status_code == 204
