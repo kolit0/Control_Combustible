@@ -5,17 +5,17 @@
  * - Excluye `/api/` y `/media/` para no interferir con peticiones autenticadas ni subidas.
  */
 
-const CACHE_VERSION = "vencatalyst-gasoil-shell-v4";
+const CACHE_VERSION = "vencatalyst-gasoil-shell-v5";
 const SYNC_TAG = "fuel-sync-queue";
 
 const APP_SHELL_URLS = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/assets/css/styles.css?v=20261113b",
-  "/assets/js/offline.js?v=20261113b",
-  "/assets/js/api.js?v=20261113b",
-  "/assets/js/app.js?v=20261113b",
+  "/assets/css/styles.css?v=20261117",
+  "/assets/js/offline.js?v=20261117",
+  "/assets/js/api.js?v=20261117",
+  "/assets/js/app.js?v=20261117",
   "/assets/images/logo-vencatalyst.png",
   "/assets/images/icons/icon-192x192.svg",
   "/assets/images/icons/icon-512x512.svg",

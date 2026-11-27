@@ -521,10 +521,10 @@
       : "Tanque inicializado sin movimientos previos";
 
     // Actualizar KPIs del panel administrativo si existen
-    $("admin-kpi-tank").textContent = formatLiters(current);
-    $("admin-kpi-loaded").textContent = "+" + formatLiters(loaded);
-    $("admin-kpi-discharged").textContent = "-" + formatLiters(discharged);
-    $("admin-kpi-count").textContent = String(b.total_transactions_count || 0);
+    if ($("admin-kpi-tank")) $("admin-kpi-tank").textContent = formatLiters(totalCurrent);
+    if ($("admin-kpi-loaded")) $("admin-kpi-loaded").textContent = "+" + formatLiters(loaded);
+    if ($("admin-kpi-discharged")) $("admin-kpi-discharged").textContent = "-" + formatLiters(discharged);
+    if ($("admin-kpi-count")) $("admin-kpi-count").textContent = String(b.total_transactions_count || 0);
     const adminDisc = $("admin-kpi-discrepancy");
     if (adminDisc) {
       if (Math.abs(discrepancy) >= 0.01) {
@@ -533,7 +533,8 @@
           "Desviación aforo: " + (discrepancy > 0 ? "+" : "") + formatLiters(discrepancy);
       } else {
         adminDisc.className = "mt-1 text-[11px] font-semibold text-slate-500";
-        adminDisc.textContent = "Balance teórico: " + formatLiters(theoretical);
+        adminDisc.textContent =
+          "T1: " + formatLiters(t1Level) + " | T2: " + formatLiters(t2Level);
       }
     }
   }
