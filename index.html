@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#E31B23" />
+  <meta name="description" content="Sistema Corporativo Vencatalyst de Telemetría, Inventario y Despacho de Combustible (Gasoil)." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Vencatalyst Gasoil" />
+
+  <title>Vencatalyst | Control de Combustible (Gasoil)</title>
+
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/icons/icon-192x192.svg" />
+  <link rel="apple-touch-icon" href="/assets/images/icons/icon-192x192.svg" />
+  <link rel="stylesheet" href="/assets/css/styles.css?v=20261113b" />
+</head>
+<body class="min-h-screen bg-[#f4f6f9] text-slate-800 antialiased selection:bg-[#E31B23]/15 selection:text-[#B81219]">
+
+  <!-- ===================================================================== -->
+  <!-- 1. PANTALLA DE CARGA INICIAL                                          -->
+  <!-- ===================================================================== -->
+  <div id="boot-loader" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#f4f6f9]">
+    <div class="flex flex-col items-center rounded-2xl border border-slate-200 bg-white px-8 py-7 shadow-lg">
+      <img src="/assets/images/logo-vencatalyst.png" alt="Vencatalyst" class="mb-4 h-12 w-auto object-contain" />
+      <div class="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-[#E31B23]"></div>
+      <p class="mt-3 text-sm font-medium text-slate-600">Verificando sesión corporativa...</p>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. VISTA DE INICIO DE SESIÓN CORPORATIVO                              -->
+  <!-- ===================================================================== -->
+  <main id="login-view" class="hidden min-h-screen flex-col items-center justify-center px-4 py-10">
+    <div class="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl">
+      <div class="border-b border-slate-100 bg-gradient-to-b from-white to-slate-50/80 px-6 pt-7 pb-5 text-center">
+        <img src="/assets/images/logo-vencatalyst.png" alt="Vencatalyst" class="mx-auto mb-3 h-14 w-auto object-contain" />
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-[11px] font-semibold tracking-wide text-[#B81219] uppercase">
+          Plataforma de Control de COmbustible
+        </span>
+        <h1 class="mt-2.5 text-xl font-bold tracking-tight text-slate-900">
+          Control de Inventario de Combustible
+        </h1>
+        <p class="mt-1 text-xs text-slate-500">
+          Ingrese con sus credenciales asignadas
+        </p>
+      </div>
+
+      <!-- Pestañas de Modo de Acceso -->
+      <div class="grid grid-cols-2 gap-1 bg-slate-100 p-1.5 mx-6 mt-5 rounded-xl">
+        <button type="button" id="login-tab-operator"
+          class="rounded-lg py-2 text-xs font-semibold transition-all bg-white text-slate-900 shadow-sm">
+          Operador / Chofer
+        </button>
+        <button type="button" id="login-tab-admin"
+          class="rounded-lg py-2 text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">
+          Administración
+        </button>
+      </div>
+
+      <form id="login-form" class="space-y-4 px-6 pt-4 pb-7" novalidate>
+        <p id="login-mode-hint" class="text-center text-xs text-slate-500">
+          Acceso directo al registro de carga, despacho y evidencias en patio.
+        </p>
+
+        <div id="login-error-box" class="hidden rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"></div>
+
+        <div>
+          <label for="login-username" class="mb-1.5 block text-xs font-semibold text-slate-700">
+            Usuario Corporativo
+          </label>
+          <input id="login-username" name="username" type="text" autocomplete="username" required
+            placeholder="Ej: operador_patio"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E31B23] focus:outline-none focus:ring-2 focus:ring-[#E31B23]/20" />
+        </div>
+
+        <div>
+          <label for="login-password" class="mb-1.5 block text-xs font-semibold text-slate-700">
+            Contraseña
+          </label>
+          <div class="relative">
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required
+              placeholder="••••••••••••"
+              class="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-20 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#E31B23] focus:outline-none focus:ring-2 focus:ring-[#E31B23]/20" />
+            <button type="button" id="login-toggle-pw"
+              class="absolute inset-y-1.5 right-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+              Mostrar
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" id="login-submit-btn"
+          class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E31B23] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#B81219] disabled:cursor-not-allowed disabled:opacity-60">
+          <span>Iniciar Sesión</span>
+        </button>
+      </form>
+
+      <div class="border-t border-slate-100 bg-slate-50 px-6 py-3 text-center text-[11px] text-slate-400">
+        Vencatalyst C.A.
+      </div>
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 3. APLICACIÓN PRINCIPAL AUTENTICADA                                   -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="hidden min-h-screen flex-col">
+
+    <!-- Barra Superior Corporativa -->
+    <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div class="flex items-center gap-3">
+          <img src="/assets/images/logo-vencatalyst.png" alt="Vencatalyst" class="h-9 w-auto object-contain" />
+          <div class="hidden sm:block border-l border-slate-200 pl-3">
+            <h2 class="text-sm font-bold leading-tight text-slate-900">Control de Combustible</h2>
+          </div>
+        </div>
+
+        <!-- Conmutador de Vista (Solo visible para ADMINISTRADOR) -->
+        <div id="admin-view-switcher" class="hidden items-center gap-1 rounded-xl bg-slate-100 p-1">
+          <button type="button" id="nav-btn-admin-view"
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all bg-[#0F172A] text-white shadow-sm">
+            Panel Administrativo
+          </button>
+          <button type="button" id="nav-btn-field-view"
+            class="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">
+            Operación de Campo
+          </button>
+        </div>
+
+        <!-- Estado de Red, Usuario Activo y Cierre de Sesión -->
+        <div class="flex items-center gap-2.5">
+          <span id="network-pill"
+            class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+            <span id="network-dot" class="h-2 w-2 rounded-full bg-emerald-500"></span>
+            <span id="network-label">En línea</span>
+          </span>
+
+          <div class="hidden md:flex flex-col items-end">
+            <span id="nav-user-fullname" class="text-xs font-bold text-slate-900"></span>
+            <span id="nav-user-role" class="text-[10px] font-semibold uppercase tracking-wider text-[#B81219]"></span>
+          </div>
+
+          <button type="button" id="logout-btn"
+            class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-red-200 hover:bg-red-50 hover:text-[#B81219]">
+            Salir
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Notificación Global / Toast -->
+    <div id="global-toast" class="pointer-events-none fixed right-4 bottom-4 z-50 hidden max-w-sm rounded-xl border px-4 py-3 text-xs font-semibold shadow-lg transition-all"></div>
+
+    <!-- Banner de Cola Offline-First -->
+    <section id="sync-queue-banner" class="mx-auto mt-4 hidden w-full max-w-7xl px-4 sm:px-6">
+      <div class="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p id="sync-queue-title" class="text-xs font-bold text-amber-900">
+              Cola de Sincronización Offline Activa
+            </p>
+            <p id="sync-queue-subtitle" class="mt-0.5 text-xs text-amber-800"></p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="sync-now-btn"
+              class="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-700 disabled:opacity-50">
+              Sincronizar Ahora
+            </button>
+            <button type="button" id="sync-toggle-details-btn"
+              class="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+              Ver Cola
+            </button>
+          </div>
+        </div>
+        <div id="sync-queue-details" class="mt-3 hidden space-y-2 border-t border-amber-200/80 pt-3"></div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 3A. VISTA DE OPERACIÓN DE CAMPO (Operadores, Choferes y Admin)      -->
+    <!-- =================================================================== -->
+    <main id="operator-workspace" class="mx-auto hidden w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+
+      <!-- Tablero de Balance Volumétrico en Tiempo Real -->
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-base font-bold text-slate-900">Estado de los Tanques de Combustible</h3>
+              <span id="balance-cache-badge" class="hidden rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                CACHÉ OFFLINE
+              </span>
+            </div>
+            <p id="balance-updated-at" class="text-xs text-slate-500">Sincronizando telemetría volumétrica...</p>
+          </div>
+          <button type="button" id="refresh-balance-btn"
+            class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+            Actualizar
+          </button>
+        </div>
+
+        <!-- Tarjetas Paralelas: Tanque 1 y Tanque 2 (1.500 L cada uno) -->
+        <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <!-- Tanque 1 -->
+          <div class="rounded-xl border border-slate-200/90 bg-gradient-to-br from-white to-slate-50/70 p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-xs font-black text-blue-700">T1</span>
+                <div>
+                  <h4 class="text-sm font-bold text-slate-900">Tanque 1</h4>
+                  <p class="text-[11px] text-slate-500">Capacidad: 1.500,00 L</p>
+                </div>
+              </div>
+              <span id="tank1-avail-label" class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                Disponible: 1.500,00 L
+              </span>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between text-xs">
+              <span class="text-slate-500">Volumen Actual</span>
+              <div class="text-right">
+                <span id="tank1-level-label" class="text-xl font-extrabold text-slate-900">0,00 L</span>
+                <span id="tank1-percent-label" class="ml-1 text-xs font-bold text-blue-600">(0%)</span>
+              </div>
+            </div>
+            <div class="mt-2 h-3.5 w-full overflow-hidden rounded-full bg-slate-100 p-0.5">
+              <div id="tank1-progress-bar" class="h-full rounded-full bg-blue-600 transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Tanque 2 -->
+          <div class="rounded-xl border border-slate-200/90 bg-gradient-to-br from-white to-slate-50/70 p-4 shadow-sm">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-xs font-black text-indigo-700">T2</span>
+                <div>
+                  <h4 class="text-sm font-bold text-slate-900">Tanque 2</h4>
+                  <p class="text-[11px] text-slate-500">Capacidad: 1.500,00 L</p>
+                </div>
+              </div>
+              <span id="tank2-avail-label" class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                Disponible: 1.500,00 L
+              </span>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between text-xs">
+              <span class="text-slate-500">Volumen Actual</span>
+              <div class="text-right">
+                <span id="tank2-level-label" class="text-xl font-extrabold text-slate-900">0,00 L</span>
+                <span id="tank2-percent-label" class="ml-1 text-xs font-bold text-indigo-600">(0%)</span>
+              </div>
+            </div>
+            <div class="mt-2 h-3.5 w-full overflow-hidden rounded-full bg-slate-100 p-0.5">
+              <div id="tank2-progress-bar" class="h-full rounded-full bg-indigo-600 transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Indicador Global de Respaldo Oculto para compatibilidad -->
+        <div class="hidden">
+          <span id="balance-percent-label">0%</span>
+          <div id="balance-progress-bar"></div>
+        </div>
+
+        <div id="balance-discrepancy-alert" class="mt-4 hidden rounded-xl border px-3.5 py-2.5 text-xs font-semibold"></div>
+
+        <!-- Tarjetas KPI -->
+        <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div class="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Inventario Total en Planta</p>
+            <p id="kpi-current-level" class="mt-1 text-2xl font-extrabold text-slate-900">0,00 L</p>
+            <p id="kpi-theoretical-note" class="mt-1 text-[11px] text-slate-500">Capacidad total: 3.000,00 L</p>
+          </div>
+          <div class="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Total Recibido (Cargas)</p>
+            <p id="kpi-total-loaded" class="mt-1 text-2xl font-extrabold text-emerald-700">+0,00 L</p>
+            <p id="kpi-load-count" class="mt-1 text-[11px] text-emerald-700/80">0 recepciones registradas</p>
+          </div>
+          <div class="rounded-xl border border-amber-200/80 bg-amber-50/50 p-4">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-amber-800">Total Despachado (Descargas)</p>
+            <p id="kpi-total-discharged" class="mt-1 text-2xl font-extrabold text-amber-800">-0,00 L</p>
+            <p id="kpi-discharge-count" class="mt-1 text-[11px] text-amber-800/80">0 despachos registrados</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Grilla Principal: Formulario de Registro + Historial Paginado (solo Admin) -->
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+
+        <!-- Columna Izquierda: Formulario de Maniobra -->
+        <section id="operator-form-section" class="lg:col-span-8 lg:col-start-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm h-fit">
+          <div class="border-b border-slate-100 pb-3.5">
+            <h3 class="text-base font-bold text-slate-900">Registrar Movimiento</h3>
+            <p class="text-xs text-slate-500">Complete los datos y adjunte la foto.</p>
+          </div>
+
+          <form id="tx-form" class="mt-4 space-y-4" novalidate>
+            <div id="tx-form-feedback" class="hidden rounded-xl border px-3.5 py-2.5 text-xs font-medium"></div>
+
+            <!-- Selector CARGA vs DESCARGA vs TRASLADO -->
+            <div>
+              <label class="mb-1.5 block text-xs font-semibold text-slate-700">1. Tipo de Operación</label>
+              <div id="tx-type-grid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <button type="button" id="btn-type-carga"
+                  class="hidden rounded-xl border-2 border-emerald-600 bg-emerald-50 px-3 py-2.5 text-left transition">
+                  <span class="block text-xs font-extrabold text-emerald-800">ENTRADA (CARGA)</span>
+                  <span class="block text-[11px] text-emerald-700">Recepción a tanque</span>
+                </button>
+                <button type="button" id="btn-type-descarga"
+                  class="rounded-xl border-2 border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-slate-300">
+                  <span class="block text-xs font-extrabold text-slate-800">SALIDA (DESCARGA)</span>
+                  <span class="block text-[11px] text-slate-500">Despacho / Consumo</span>
+                </button>
+                <button type="button" id="btn-type-traslado"
+                  class="rounded-xl border-2 border-slate-200 bg-white px-3 py-2.5 text-left transition hover:border-slate-300">
+                  <span class="block text-xs font-extrabold text-indigo-800">TRASLADO (T2 → T1)</span>
+                  <span class="block text-[11px] text-slate-500">Suplir Tanque 1 desde T2</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Selector de Tanque (Tanque 1 vs Tanque 2) -->
+            <div id="tx-tank-section">
+              <div class="mb-1.5 flex items-center justify-between">
+                <label class="block text-xs font-semibold text-slate-700">2. Tanque Involucrado *</label>
+                <span id="tank-selected-summary" class="text-[11px] font-bold text-[#B81219]">Tanque 1 Seleccionado</span>
+              </div>
+              <div id="tx-tank-selector-grid" class="grid grid-cols-2 gap-2.5">
+                <!-- Botón Tanque 1 -->
+                <button type="button" id="btn-tank-1"
+                  class="relative rounded-xl border-2 border-[#E31B23] bg-red-50/70 p-3 text-left transition shadow-sm ring-2 ring-[#E31B23]/25">
+                  <div class="flex items-center justify-between gap-1">
+                    <div class="flex items-center gap-1.5">
+                      <span id="btn-tank-1-radio" class="flex h-4 w-4 items-center justify-center rounded-full bg-[#E31B23] text-white text-[10px] font-bold">✓</span>
+                      <span id="btn-tank-1-title" class="text-xs font-extrabold text-slate-900">Tanque 1</span>
+                    </div>
+                    <span id="btn-tank-1-status" class="rounded bg-[#E31B23] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">Activo</span>
+                  </div>
+                  <div class="mt-2 flex items-baseline justify-between text-[11px]">
+                    <span id="btn-tank-1-sub" class="text-slate-600">Cap. 1.500 L</span>
+                    <span id="form-tank1-badge" class="font-bold text-slate-900">0,00 L</span>
+                  </div>
+                </button>
+
+                <!-- Botón Tanque 2 -->
+                <button type="button" id="btn-tank-2"
+                  class="relative rounded-xl border-2 border-slate-200 bg-white p-3 text-left transition opacity-60 hover:opacity-100 hover:border-slate-300">
+                  <div class="flex items-center justify-between gap-1">
+                    <div class="flex items-center gap-1.5">
+                      <span id="btn-tank-2-radio" class="flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 bg-white text-[10px] text-transparent">✓</span>
+                      <span id="btn-tank-2-title" class="text-xs font-semibold text-slate-600">Tanque 2</span>
+                    </div>
+                    <span id="btn-tank-2-status" class="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500">Elegir</span>
+                  </div>
+                  <div class="mt-2 flex items-baseline justify-between text-[11px]">
+                    <span id="btn-tank-2-sub" class="text-slate-400">Cap. 1.500 L</span>
+                    <span id="form-tank2-badge" class="font-medium text-slate-500">0,00 L</span>
+                  </div>
+                </button>
+              </div>
+
+              <!-- Ruta fija visual cuando la operación es TRASLADO (T2 -> T1) -->
+              <div id="tx-transfer-route-box" class="hidden rounded-xl border-2 border-indigo-300 bg-indigo-50/70 p-3 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2 font-bold text-indigo-900">
+                  <span>Origen: Tanque 2 (<span id="transfer-t2-level">0,00 L</span>)</span>
+                  <span class="text-indigo-500">→</span>
+                  <span>Destino: Tanque 1 (<span id="transfer-t1-level">0,00 L</span>)</span>
+                </div>
+                <p class="mt-1 text-[11px] font-medium text-indigo-800">
+                  El volumen ingresado se descontará del Tanque 2 y se acreditará al Tanque 1 en una sola operación atómica.
+                </p>
+              </div>
+
+              <!-- Indicador de confirmación visual del tanque destino -->
+              <p id="tx-selected-tank-hint" class="mt-1.5 text-[11px] font-semibold text-slate-600">
+                El movimiento se registrará en: <span id="tx-selected-tank-name" class="font-bold text-[#B81219]">Tanque 1</span>.
+              </p>
+            </div>
+
+            <!-- Nombre del Responsable -->
+            <div>
+              <label for="tx-operator-name" class="mb-1 block text-xs font-semibold text-slate-700">
+                Nombre y Apellido *
+              </label>
+              <input id="tx-operator-name" type="text" required maxlength="100"
+                placeholder="Ej: Carlos Mendoza"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none focus:ring-2 focus:ring-[#E31B23]/20" />
+            </div>
+
+            <!-- Placa de Unidad (Condicional para CHOFER) -->
+            <div id="tx-plate-wrapper" class="hidden">
+              <label for="tx-vehicle-plate" class="mb-1 block text-xs font-semibold text-slate-700">
+                Placa *
+              </label>
+              <input id="tx-vehicle-plate" type="text" maxlength="20"
+                placeholder="Ej: A45BC1D"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase text-slate-900 focus:border-[#E31B23] focus:outline-none focus:ring-2 focus:ring-[#E31B23]/20" />
+            </div>
+
+            <!-- Cantidad en Litros + Previsualización Automática -->
+            <div>
+              <label for="tx-volume-liters" class="mb-1 block text-xs font-semibold text-slate-700">
+                Cantidad (Litros) *
+              </label>
+              <div class="relative">
+                <input id="tx-volume-liters" type="number" step="0.01" min="0.01" max="99999999.99" inputmode="decimal" required
+                  placeholder="0.00"
+                  class="w-full rounded-xl border border-slate-300 pl-3.5 pr-12 py-2.5 text-base font-bold text-slate-900 focus:border-[#E31B23] focus:outline-none focus:ring-2 focus:ring-[#E31B23]/20" />
+                <span class="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-xs font-bold text-slate-400">LTS</span>
+              </div>
+              <p id="tx-projected-level" class="mt-1.5 text-xs font-semibold text-slate-600">
+                Nivel proyectado en tanque tras operación: --
+              </p>
+            </div>
+
+            <!-- Ajuste opcional de aforo físico -->
+            <div id="tx-manual-tank-section">
+              <button type="button" id="toggle-manual-tank-btn"
+                class="text-[11px] font-semibold text-slate-500 underline hover:text-slate-800">
+                Ajustar aforo físico manual (Opcional)
+              </button>
+              <div id="tx-manual-tank-wrapper" class="mt-2 hidden">
+                <label for="tx-tank-final-level" class="mb-1 block text-xs font-semibold text-slate-700">
+                  Nivel Final Medido en Tanque (Litros)
+                </label>
+                <input id="tx-tank-final-level" type="number" step="0.01" min="0" max="99999999.99" inputmode="decimal"
+                  placeholder="Dejar vacío para cálculo automático exacto"
+                  class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+              </div>
+            </div>
+        
+            <!-- Motivo / Destino -->
+            <div>
+              <label id="tx-purpose-label" for="tx-purpose" class="mb-1 block text-xs font-semibold text-slate-700">
+                Observación (Opcional)
+              </label>
+              <textarea id="tx-purpose" rows="2" maxlength="255"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none focus:ring-2 focus:ring-[#E31B23]/20"></textarea>
+            </div>
+
+            <!-- Captura Fotográfica de Evidencia -->
+            <div>
+              <label class="mb-1.5 block text-xs font-semibold text-slate-700">
+                Foto del contador *
+              </label>
+              <label for="tx-evidence-input"
+                class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-center transition hover:border-[#E31B23] hover:bg-red-50/30">
+                <span class="text-xs font-bold text-slate-700">Tomar Fotografía o Seleccionar Imagen</span>
+                <input id="tx-evidence-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" class="sr-only" />
+              </label>
+
+              <!-- Vista Previa de Evidencia Comprimida -->
+              <div id="tx-evidence-preview-box" class="mt-3 hidden overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <div class="flex items-center gap-3">
+                  <img id="tx-evidence-thumb" src="" alt="Vista previa" class="h-16 w-16 rounded-lg object-cover border border-slate-200 bg-white" />
+                  <div class="min-w-0 flex-1">
+                    <p id="tx-evidence-meta" class="truncate text-xs font-bold text-slate-800"></p>
+                    <p id="tx-evidence-hash" class="truncate font-mono text-[10px] text-slate-500"></p>
+                  </div>
+                  <button type="button" id="tx-evidence-clear-btn"
+                    class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+                    Quitar
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button type="submit" id="tx-submit-btn"
+              class="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E31B23] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#B81219] disabled:cursor-not-allowed disabled:opacity-60">
+              <span>Registrar Movimiento</span>
+            </button>
+          </form>
+        </section>
+
+        <!-- Columna Derecha: Historial Inmutable con Cursor Pagination (Solo Administrador) -->
+        <section id="operator-history-section" class="hidden lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Historial de Movimientos</h3>
+            </div>
+            <button type="button" id="history-refresh-btn"
+              class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+              Refrescar Lista
+            </button>
+          </div>
+
+          <!-- Filtros Rápidos -->
+          <div class="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <input id="filter-operator-name" type="search" placeholder="Buscar responsable..."
+              class="rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+            <select id="filter-tank-id"
+              class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#E31B23] focus:outline-none">
+              <option value="">Todos los tanques</option>
+              <option value="TANQUE_1">Tanque 1 (1.500 L)</option>
+              <option value="TANQUE_2">Tanque 2 (1.500 L)</option>
+            </select>
+            <select id="filter-tx-type"
+              class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#E31B23] focus:outline-none">
+              <option value="">Todos los movimientos</option>
+              <option value="CARGA">Solo Entradas (CARGA)</option>
+              <option value="DESCARGA">Solo Salidas (DESCARGA)</option>
+              <option value="TRASLADO">Solo Traslados (T2 → T1)</option>
+            </select>
+            <select id="filter-op-type"
+              class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#E31B23] focus:outline-none">
+              <option value="">Todos los perfiles</option>
+              <option value="OPERADOR_INTERNO">Operador Interno</option>
+              <option value="CHOFER">Chofer</option>
+              <option value="ADMINISTRADOR">Administrador</option>
+            </select>
+          </div>
+
+          <!-- Contenedor de Registros -->
+          <div id="history-list" class="mt-4 space-y-3"></div>
+
+          <!-- Paginación por Cursor -->
+          <div id="history-pagination-box" class="mt-5 hidden text-center">
+            <button type="button" id="history-load-more-btn"
+              class="rounded-xl border border-slate-300 bg-slate-50 px-5 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-100 disabled:opacity-50">
+              Cargar Más Movimientos
+            </button>
+          </div>
+        </section>
+
+      </div>
+    </main>
+
+    <!-- =================================================================== -->
+    <!-- 3B. PANEL EJECUTIVO DE ADMINISTRACIÓN CORPORATIVA (Solo ADMIN)      -->
+    <!-- =================================================================== -->
+    <main id="admin-workspace" class="mx-auto hidden w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
+
+      <!-- Cabecera Ejecutiva + Sub-pestañas -->
+      <section class="rounded-2xl border border-slate-200 bg-[#0F172A] p-5 text-white shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <span class="inline-block rounded-full bg-[#E31B23] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+              Centro de Control Administrativo
+            </span>
+            <h2 class="mt-1.5 text-lg font-extrabold tracking-tight">
+              Auditoría de Combustible
+            </h2>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 rounded-xl bg-slate-800/90 p-1">
+            <button type="button" id="admin-tab-btn-movements"
+              class="rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-slate-900 shadow-sm transition">
+              Movimientos y Evidencias
+            </button>
+            <button type="button" id="admin-tab-btn-users"
+              class="rounded-lg px-3.5 py-2 text-xs font-bold text-slate-300 hover:text-white transition">
+              Gestión de Usuarios
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUB-VISTA 1: AUDITORÍA DE MOVIMIENTOS Y EVIDENCIAS -->
+      <section id="admin-panel-movements" class="space-y-5">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-slate-500">Existencia Total en Planta</p>
+            <p id="admin-kpi-tank" class="mt-1 text-2xl font-extrabold text-slate-900">0,00 L</p>
+            <p id="admin-kpi-discrepancy" class="mt-1 text-[11px] font-semibold text-slate-500">Capacidad Total: 3.000 L</p>
+          </div>
+          <div class="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-emerald-700">Volumen Total Cargado</p>
+            <p id="admin-kpi-loaded" class="mt-1 text-2xl font-extrabold text-emerald-700">+0,00 L</p>
+          </div>
+          <div class="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-amber-800">Volumen Total Despachado</p>
+            <p id="admin-kpi-discharged" class="mt-1 text-2xl font-extrabold text-amber-800">-0,00 L</p>
+          </div>
+          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p class="text-[11px] font-semibold uppercase text-slate-500">Movimientos registrados</p>
+            <p id="admin-kpi-count" class="mt-1 text-2xl font-extrabold text-slate-900">0</p>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div class="flex flex-1 flex-wrap items-center gap-2.5">
+              <input id="admin-tx-search" type="search"
+                placeholder="Buscar por responsable, placa, motivo o código..."
+                class="w-full max-w-sm rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+              <select id="admin-tx-tank-filter"
+                class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#E31B23] focus:outline-none">
+                <option value="">Todos los tanques</option>
+                <option value="TANQUE_1">Tanque 1 (1.500 L)</option>
+                <option value="TANQUE_2">Tanque 2 (1.500 L)</option>
+              </select>
+              <select id="admin-tx-type-filter"
+                class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#E31B23] focus:outline-none">
+                <option value="">Todos los tipos</option>
+                <option value="CARGA">Entradas (CARGA)</option>
+                <option value="DESCARGA">Salidas (DESCARGA)</option>
+                <option value="TRASLADO">Traslados (T2 → T1)</option>
+              </select>
+            </div>
+            <button type="button" id="admin-refresh-tx-btn"
+              class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100">
+              Actualizar
+            </button>
+          </div>
+
+          <div class="mt-4 overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th class="px-3 py-3">Fecha / Hora</th>
+                  <th class="px-3 py-3">Operación</th>
+                  <th class="px-3 py-3">Tanque</th>
+                  <th class="px-3 py-3">Responsable / Unidad</th>
+                  <th class="px-3 py-3 text-right">Volumen</th>
+                  <th class="px-3 py-3 text-right">Nivel Tanque</th>
+                  <th class="px-3 py-3">Motivo</th>
+                  <th class="px-3 py-3 text-center">Foto</th>
+                </tr>
+              </thead>
+              <tbody id="admin-tx-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUB-VISTA 2: GESTIÓN DE CUENTAS DE OPERADORES Y ADMINISTRADORES -->
+      <section id="admin-panel-users" class="hidden grid-cols-1 gap-6 lg:grid-cols-12">
+
+        <!-- Formulario Crear Cuenta -->
+        <div class="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm h-fit">
+          <h3 class="text-base font-bold text-slate-900">Registrar Nueva Cuenta</h3>
+          <p class="mt-0.5 text-xs text-slate-500">Habilite credenciales para operadores, choferes o administradores.</p>
+
+          <form id="admin-create-user-form" class="mt-4 space-y-3.5" novalidate>
+            <div id="admin-user-feedback" class="hidden rounded-xl border px-3 py-2 text-xs font-medium"></div>
+
+            <div>
+              <label for="new-user-fullname" class="mb-1 block text-xs font-semibold text-slate-700">Nombre Completo *</label>
+              <input id="new-user-fullname" type="text" required maxlength="100" placeholder="Ej: José Gregorio Pérez"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+            </div>
+
+            <div>
+              <label for="new-user-username" class="mb-1 block text-xs font-semibold text-slate-700">Usuario de Acceso *</label>
+              <input id="new-user-username" type="text" required maxlength="64" placeholder="Ej: jperez_patio"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm lowercase text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+            </div>
+
+            <div>
+              <label for="new-user-role" class="mb-1 block text-xs font-semibold text-slate-700">Rol Corporativo *</label>
+              <select id="new-user-role"
+                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 focus:border-[#E31B23] focus:outline-none">
+                <option value="OPERADOR_INTERNO">Operador Interno de Planta</option>
+                <option value="CHOFER">Chofer</option>
+                <option value="ADMINISTRADOR">Administrador General</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="new-user-password" class="mb-1 block text-xs font-semibold text-slate-700">Contraseña Inicial (mín. 8 caracteres) *</label>
+              <input id="new-user-password" type="password" required minlength="8" maxlength="128" placeholder="Mínimo 8 caracteres seguros"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+            </div>
+
+            <button type="submit" id="admin-create-user-btn"
+              class="w-full rounded-xl bg-[#E31B23] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#B81219] disabled:opacity-50">
+              Crear Cuenta Autorizada
+            </button>
+          </form>
+        </div>
+
+        <!-- Directorio de Cuentas -->
+        <div class="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Cuentas Registradas</h3>
+            </div>
+            <button type="button" id="admin-refresh-users-btn"
+              class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+              Actualizar
+            </button>
+          </div>
+
+          <div class="mt-4 overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead class="bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th class="px-3 py-3">Funcionario / Usuario</th>
+                  <th class="px-3 py-3">Rol Asignado</th>
+                  <th class="px-3 py-3">Estado</th>
+                  <th class="px-3 py-3">Fecha</th>
+                  <th class="px-3 py-3 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="mt-auto border-t border-slate-200 bg-white py-4 text-center text-[11px] text-slate-400">
+      Vencatalyst C.A. &bull; Sistema Corporativo de Control de Combustible (Gasoil)
+    </footer>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 4. MODAL DE EVIDENCIA FOTOGRÁFICA EN ALTA DEFINICIÓN                  -->
+  <!-- ===================================================================== -->
+  <div id="evidence-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+        <div>
+          <h4 id="evidence-modal-title" class="text-sm font-bold text-slate-900">Evidencia Fotográfica Verificada</h4>
+          <p id="evidence-modal-subtitle" class="text-[11px] text-slate-500"></p>
+        </div>
+        <button type="button" id="evidence-modal-close"
+          class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200">
+          Cerrar (ESC)
+        </button>
+      </div>
+      <div class="flex max-h-[72vh] flex-col items-center justify-center bg-slate-900 p-3">
+        <img id="evidence-modal-img" src="" alt="Evidencia fotográfica de maniobra" class="max-h-[66vh] w-auto rounded-lg object-contain" />
+        <p id="evidence-modal-fallback" class="hidden px-4 py-8 text-center text-xs font-semibold text-slate-300">
+          No se pudo cargar la fotografía de evidencia (verifique su conexión a la red o abra el enlace original).
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3 text-[11px] text-slate-600">
+        <span id="evidence-modal-sha" class="truncate font-mono"></span>
+        <a id="evidence-modal-open-tab" href="#" target="_blank" rel="noopener noreferrer"
+          class="font-bold text-[#E31B23] hover:underline">
+          Abrir imagen original &rarr;
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 5. MODAL DE EDICIÓN DE CUENTA DE USUARIO (ADMIN)                      -->
+  <!-- ===================================================================== -->
+  <div id="edit-user-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
+    <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+        <h4 class="text-sm font-bold text-slate-900">Editar Cuenta Corporativa</h4>
+        <button type="button" id="edit-user-modal-close"
+          class="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200">
+          Cerrar
+        </button>
+      </div>
+      <form id="edit-user-form" class="space-y-3.5 p-5" novalidate>
+        <input type="hidden" id="edit-user-id" />
+        <div id="edit-user-error" class="hidden rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"></div>
+
+        <div>
+          <label class="mb-1 block text-xs font-semibold text-slate-500">Usuario</label>
+          <input id="edit-user-username" type="text" disabled
+            class="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-mono text-slate-600" />
+        </div>
+
+        <div>
+          <label for="edit-user-fullname" class="mb-1 block text-xs font-semibold text-slate-700">Nombre Completo *</label>
+          <input id="edit-user-fullname" type="text" required maxlength="100"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="edit-user-role" class="mb-1 block text-xs font-semibold text-slate-700">Rol Asignado *</label>
+          <select id="edit-user-role"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 focus:border-[#E31B23] focus:outline-none">
+            <option value="OPERADOR_INTERNO">Operador Interno de Planta</option>
+            <option value="CHOFER">Chofer</option>
+            <option value="ADMINISTRADOR">Administrador General</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="edit-user-password" class="mb-1 block text-xs font-semibold text-slate-700">
+            Nueva Contraseña (dejar en blanco para mantener actual)
+          </label>
+          <input id="edit-user-password" type="password" minlength="8" maxlength="128"
+            placeholder="Sin cambios"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-[#E31B23] focus:outline-none" />
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" id="edit-user-cancel-btn"
+            class="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            Cancelar
+          </button>
+          <button type="submit" id="edit-user-save-btn"
+            class="rounded-xl bg-[#E31B23] px-4 py-2 text-xs font-bold text-white hover:bg-[#B81219] disabled:opacity-50">
+            Guardar Cambios
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/assets/js/offline.js?v=20261113b" defer></script>
+  <script src="/assets/js/api.js?v=20261113b" defer></script>
+  <script src="/assets/js/app.js?v=20261113b" defer></script>
+</body>
+</html>
+

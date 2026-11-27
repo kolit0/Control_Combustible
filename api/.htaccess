@@ -1,0 +1,14 @@
+# Seguridad de directorio API (CloudLinux Passenger / LiteSpeed cPanel)
+# Setup Python App de cPanel administra automaticamente las directivas del entorno virtual.
+Options -Indexes
+
+# Impedir descarga directa por HTTP de codigo Python, .env, logs y bases SQLite
+<FilesMatch "(\.(py|pyc|pyo|sqlite|sqlite3|db|env|log|bak)$|^\.secret_key$|^\.env)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

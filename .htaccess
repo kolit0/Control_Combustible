@@ -1,0 +1,82 @@
+# ==============================================================================
+# Configuración Apache / LiteSpeed para Control de Combustible Vencatalyst (cPanel)
+# Arquitectura alineada con grupo_nouma:
+# - Document Root sirve index.html, PWA (manifest.json, sw.js), /assets y /media.
+# - Subdirectorio /api es gestionado por CloudLinux Phusion Passenger (Setup Python App).
+# - Respeta /.well-known para renovación automática AutoSSL de cPanel.
+# ==============================================================================
+
+Options -Indexes
+AddDefaultCharset UTF-8
+DirectoryIndex index.html index.htm
+
+<IfModule mod_mime.c>
+    AddType image/webp .webp
+    AddType image/svg+xml .svg
+    AddType application/manifest+json .webmanifest
+</IfModule>
+
+# Bloquear acceso directo a código Python, claves, archivos sensibles y esquemas internos
+<FilesMatch "(\.(py|pyc|pyo|pyd|env|sqlite|sqlite3|db|sql|log|key|bak|toml|ini|sh|bat|md)$|^\.git|^\.env|^\.secret_key|^\.cpanelignore)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Cabeceras corporativas de seguridad HTTP y control de caché PWA
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+
+    <FilesMatch "^(index\.html|sw\.js|manifest\.json)$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
+
+    <Files "sw.js">
+        Header set Service-Worker-Allowed "/"
+    </Files>
+</IfModule>
+
+# Compresión GZIP para respuesta rápida en conexiones móviles de campo
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json image/svg+xml
+</IfModule>
+
+# Caché de activos estáticos y evidencias inmutables
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/jpeg "access plus 1 month"
+    ExpiresByType image/png "access plus 1 month"
+    ExpiresByType image/webp "access plus 1 month"
+    ExpiresByType image/svg+xml "access plus 1 month"
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+</IfModule>
+
+# Enrutamiento limpio preservando /.well-known, /api, /media y /assets
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Servir icono corporativo cuando el navegador solicita /favicon.ico
+    RewriteRule ^favicon\.ico$ assets/images/icons/icon-192x192.svg [L]
+
+    # No interceptar AutoSSL, el backend Python (/api) ni directorios de activos/evidencias
+    RewriteRule ^(\.well-known|api|media|assets)(/|$) - [L]
+
+    # Impedir navegación web directa a carpetas internas si existen en el raíz
+    RewriteRule ^(database|tests|grupo_nouma)(/|$) - [F,L]
+
+    # Fallback limpio hacia index.html solo para rutas SPA (sin capturar activos faltantes)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} !\.(css|js|mjs|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|json|txt|xml)$ [NC]
+    RewriteRule ^ index.html [L]
+</IfModule>
+
+

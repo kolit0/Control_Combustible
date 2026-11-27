@@ -1,0 +1,23 @@
+# Directorio de evidencias fotográficas inmutables (solo lectura estática de imágenes)
+Options -Indexes
+
+<IfModule mod_mime.c>
+    AddType image/webp .webp
+</IfModule>
+
+# Bloquear ejecución o acceso a cualquier script dentro de /media
+<FilesMatch "\.(php|php[0-9]?|phtml|phar|py|pyc|pl|cgi|sh|shtml|asp|aspx|jsp|htaccess|env)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set Cache-Control "public, max-age=2592000, immutable"
+</IfModule>
+

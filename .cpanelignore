@@ -1,0 +1,34 @@
+# ==============================================================================
+# .cpanelignore para Despliegue Limpio en cPanel
+# ==============================================================================
+
+.git
+.gitignore
+.gitattributes
+.cpanelignore
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.env
+.env.*
+api/.env
+api/data/*.sqlite3
+api/data/*.sqlite3-*
+api/data/*.db
+api/data/.secret_key
+api/data/*.log
+media/evidence/*
+tests
+grupo_nouma
+cli.py
+error_log
+*.log
+*.zip
+.DS_Store
+Thumbs.db
+[Dd]esktop.ini
+.vscode
+.idea
+

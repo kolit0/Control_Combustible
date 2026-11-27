@@ -1,45 +1,37 @@
-# Byte-compiled / optimized / DLL files
+# Python y caché de ejecución
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Virtual environments
 .venv/
 venv/
-ENV/
+env/
 
-# Node / Next.js
-node_modules/
-.next/
-out/
-build/
-dist/
-next-env.d.ts
-
-# Environment variables & Secrets
+# Secretos, variables de entorno y datos locales de ejecución
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-*.pem
-*.key
+.env.*
+!.env.example
+!api/.env.example
+api/.env
+api/data/*.sqlite3
+api/data/*.sqlite3-*
+api/data/*.db
+api/data/.secret_key
+api/data/*.log
 
-# Docker volumes / local storage
-.docker_data/
-postgres_data/
-redis_data/
-minio_data/
-local_s3_fallback/
-*.db
-*.sqlite3
+# Evidencias locales generadas en pruebas/desarrollo
+media/evidence/*
+!media/evidence/.gitkeep
 
-# OS & Editor files
+# Carpeta de referencia externa y archivos comprimidos manuales
+grupo_nouma/
+*.zip
+
+# Archivos de sistema e IDE
+error_log
+*.log
 .DS_Store
 Thumbs.db
+[Dd]esktop.ini
 .vscode/
 .idea/
-*.log

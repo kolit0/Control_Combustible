@@ -1,0 +1,5 @@
+# Dependencias limpias y compatibles con CloudLinux cPanel (wheels precompilados Python 3.9-3.13+, sin Rust)
+pg8000>=1.30.0,<2.0.0
+PyMySQL>=1.1.0,<2.0.0
+Pillow>=10.0.1,<13.0.0
+
